@@ -560,10 +560,14 @@ function switchMainView(viewName) {
         return;
     }
 
-    // 教師設定防呆密碼（若尚未解鎖）
+    // 教師設定防呆密碼（若尚未解鎖；已通過全螢幕 8088 驗證者自動放行）
     if (viewName === 'settings' && !isTeacherUnlocked) {
-        openTeacherSettingsPinModal();
-        return;
+        if (sessionStorage.getItem('bio_teacher_auth_passed') === 'true') {
+            isTeacherUnlocked = true;
+        } else {
+            openTeacherSettingsPinModal();
+            return;
+        }
     }
 
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -937,4 +941,65 @@ function copySystemUrl() {
     qrUrlInput.select();
     document.execCommand('copy');
     alert('📋 學生專用訂正網址已成功複製到剪貼簿！');
+}
+
+// 19. 教師設定遮蔽密碼彈窗（統一使用 8088 密碼）
+function openTeacherSettingsPinModal() {
+    const modal = document.getElementById('modal-settings-pin');
+    const input = document.getElementById('input-settings-pin');
+    const err = document.getElementById('settings-pin-err');
+    if (!modal) return;
+    if (err) err.textContent = '';
+    if (input) input.value = '';
+    modal.classList.remove('hidden');
+    if (input) setTimeout(() => input.focus(), 100);
+}
+
+function closeTeacherSettingsPinModal() {
+    const modal = document.getElementById('modal-settings-pin');
+    if (modal) modal.classList.add('hidden');
+}
+
+function verifyTeacherSettingsPin() {
+    const input = document.getElementById('input-settings-pin');
+    const err = document.getElementById('settings-pin-err');
+    const entered = input ? input.value.trim() : '';
+    const validPin = localStorage.getItem('teacher_global_pin') || '8088';
+
+    if (entered === validPin) {
+        isTeacherUnlocked = true;
+        sessionStorage.setItem('bio_teacher_auth_passed', 'true');
+        closeTeacherSettingsPinModal();
+        switchMainView('settings');
+    } else {
+        if (err) err.textContent = '❌ 密碼不正確，請重新輸入！';
+        if (input) {
+            input.value = '';
+            input.focus();
+        }
+    }
+}
+
+// 20. 教師紙本查核變更標記與批次同步提示
+let hasUnsyncedInspections = false;
+function markInspectionChanged() {
+    hasUnsyncedInspections = true;
+    const btn = document.getElementById('btn-sync-inspected');
+    if (btn) {
+        btn.style.background = '#f59e0b';
+        btn.textContent = '💾 同步至試算表 *';
+    }
+}
+
+function syncInspectedToGAS(silent = false) {
+    saveInspectedConfig();
+    hasUnsyncedInspections = false;
+    const btn = document.getElementById('btn-sync-inspected');
+    if (btn) {
+        btn.style.background = '#2563eb';
+        btn.textContent = '💾 同步至試算表';
+    }
+    if (!silent) {
+        alert(`✅ 已儲存本班教師紙本查核進度（已查核 ${inspectedSeatsSet.size} 人）！`);
+    }
 }

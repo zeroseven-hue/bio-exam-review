@@ -1,0 +1,995 @@
+/**
+ * 國中七年級生物段考檢討與即時儀表板系統
+ * 完整題庫資料陣列 (第 1 - 40 題，已同步 1.js ~ 4.js 原版段考考題)
+ */
+const examQuestions = [
+  {
+    id: 1,
+    category: "光合作用實驗",
+    prompt: "在測定光合作用產物的實驗中，為將葉片中葉綠素溶解除去，此時須將葉片放在何種溶液中隔水加熱？",
+    options: {
+      A: { text: "酒精", isCorrect: true, debug: "正確無誤" },
+      B: { text: "碘液", isCorrect: false, debug: "改為：碘液是用來檢驗澱粉的試劑，非溶解葉綠素" },
+      C: { text: "本氏液", isCorrect: false, debug: "改為：本氏液是用來檢驗葡萄糖（糖分）的試劑" },
+      D: { text: "唾液", isCorrect: false, debug: "改為：唾液含澱粉酶，用於消化分解澱粉" }
+    },
+    correctAnswer: "A",
+    notes: "酒精可溶解葉綠素，因具可燃性故必須「隔水加熱」確保安全。"
+  },
+  {
+    id: 2,
+    category: "光合作用原料",
+    prompt: "光合作用所製造的葡萄糖，原料是來自下列何者？",
+    options: {
+      A: { text: "空氣中的氧氣", isCorrect: false, debug: "改為：氧氣是光反應分解水產生的「產物」，非原料" },
+      B: { text: "空氣中的二氧化碳", isCorrect: true, debug: "本題選 B，指葡萄糖中碳的來源。" },
+      C: { text: "水中的二氧化碳", isCorrect: false, debug: "改為：陸生植物主要吸收「空氣中」的二氧化碳" },
+      D: { text: "水中的氧氣", isCorrect: false, debug: "水是光合作用的原料之一，水中的氧氣則不是。光合作用所需的能量來自光。" }
+    },
+    correctAnswer: "B",
+    notes: "光合作用以二氧化碳和水為原料，能量來自光。本題選 B，指葡萄糖中碳的來源。"
+  },
+  {
+    id: 3,
+    category: "葉片表皮構造",
+    prompt: "對於葉片的上、下表皮的敘述，下列何者正確？",
+    options: {
+      A: { text: "上表皮外覆有角質層、下表皮外沒有角質層", isCorrect: false, debug: "改為：上、下表皮外「皆覆有」角質層（防止水分散失）" },
+      B: { text: "上表皮為透明無色、下表皮外為淡綠色", isCorrect: false, debug: "改為：上、下表皮細胞本身皆為「透明無色」不含葉綠體" },
+      C: { text: "表皮細胞沒有葉綠體", isCorrect: true, debug: "正確無誤" },
+      D: { text: "表皮細胞可防止氧氣散失的功能", isCorrect: false, debug: "改為：主要功能為保護葉肉並「防止水分蒸散」" }
+    },
+    correctAnswer: "C",
+    notes: "表皮細胞透明無色、無葉綠體（不可光合作用）；保衛細胞才有葉綠體。"
+  },
+  {
+    id: 4,
+    category: "光合作用色素",
+    prompt: "將樹的紅葉與綠葉來進行光合作用實驗，做完一切必要的葉片軟化、除去相關色素後，再加碘液的結果，如表所示（紅葉呈黃褐色、綠葉呈藍黑色）。請問此實驗的操縱變因下列何種物質？",
+    options: {
+      A: { text: "光", isCorrect: false, debug: "按原命題設計，兩組應接受相同的光照。" },
+      B: { text: "水", isCorrect: false, debug: "按原命題設計，兩組的供水條件應相同。" },
+      C: { text: "葉綠素", isCorrect: true, debug: "依原評分選 C。若要以葉綠素有無為操縱變因，應先確認兩組確實有此差異。" },
+      D: { text: "以上皆是", isCorrect: false, debug: "原命題要比較葉綠素條件，光照及供水應相同。" }
+    },
+    correctAnswer: "C",
+    notes: "本卷答案為 C。碘液呈藍黑色表示測得澱粉，呈黃褐色表示未測得澱粉。葉色本身無法判定有無葉綠素，單憑這組結果也無法確認葉綠素是唯一變因。"
+  },
+  {
+    id: 5,
+    category: "保衛細胞與氣孔",
+    prompt: "針對保衛細胞的敘述，下列何者正確？",
+    options: {
+      A: { text: "呈扁平圓形狀，可構成氣孔", isCorrect: false, debug: "改為：呈「半月形（腎形）」，成對構成氣孔" },
+      B: { text: "所構成氣孔，可讓二氧化碳和水進出", isCorrect: false, debug: "氣孔供氣體交換，水分主要以水蒸氣形式從氣孔散失。" },
+      C: { text: "可行光合作用", isCorrect: true, debug: "正確無誤" },
+      D: { text: "保衛細胞沒有細胞壁", isCorrect: false, debug: "改為：保衛細胞為植物細胞，具備細胞壁（內側較厚）" }
+    },
+    correctAnswer: "C",
+    notes: "保衛細胞具有葉綠體，可行光合作用。氣孔供二氧化碳、氧氣等氣體交換，也是水蒸氣散失的主要通道。"
+  },
+  {
+    id: 6,
+    category: "植物養分與水分運輸",
+    prompt: "葉片所需要的礦物質由何者負責？",
+    options: {
+      A: { text: "由輸導組織", isCorrect: true, debug: "正確無誤" },
+      B: { text: "由表皮組織", isCorrect: false, debug: "改為：表皮組織功能為保護與防止水分散失" },
+      C: { text: "由葉肉組織", isCorrect: false, debug: "改為：葉肉組織主要負責行光合作用" },
+      D: { text: "由保衛細胞", isCorrect: false, debug: "改為：保衛細胞調節氣孔開閉" }
+    },
+    correctAnswer: "A",
+    notes: "根部吸收水分與溶於水的礦物質，經由「輸導組織（木質部）」向上運送至葉片。"
+  },
+  {
+    id: 7,
+    category: "光合作用模式圖",
+    prompt: "如圖為光合作用的模式圖，下列敘述何者正確？（甲為水、乙為二氧化碳、丙為氧氣、丁為葡萄糖）",
+    options: {
+      A: { text: "丙由葉部氣孔吸入植物，進行光合作用", isCorrect: false, debug: "改為：丙為「氧氣」，是光反應釋放出的產物，經氣孔釋出" },
+      B: { text: "乙會藉光合作用後，進入下一個反應", isCorrect: false, debug: "改為：乙為「二氧化碳」，是暗反應吸收利用的原料" },
+      C: { text: "甲由木質部負責運送", isCorrect: true, debug: "正確無誤" },
+      D: { text: "丁在植物體內，運送方向是單向的", isCorrect: false, debug: "改為：丁為「養分（葡萄糖轉蔗糖）」，由韌皮部「雙向」運送" }
+    },
+    correctAnswer: "C",
+    notes: "甲為水（木質部單向向上運送）；丁為葡萄糖養分（韌皮部可向上或向下雙向運送）。"
+  },
+  {
+    id: 8,
+    category: "消化液與消化器官比較",
+    prompt: "下列敘述何者錯誤？",
+    options: {
+      A: { text: "大腸具有吸收功用", isCorrect: false, debug: "此選項敘述正確無誤（大腸可吸收水分與無機鹽）" },
+      B: { text: "胰液須在鹼性下作用", isCorrect: false, debug: "此選項敘述正確無誤（小腸環境呈弱鹼性，利於胰液發揮）" },
+      C: { text: "膽汁可分解脂肪", isCorrect: true, debug: "改為：膽汁不含酵素，「不具化學分解能力」，僅能乳化脂肪成脂肪微滴" },
+      D: { text: "唾液可分解澱粉", isCorrect: false, debug: "此選項敘述正確無誤（唾液含澱粉酶可分解澱粉成麥芽糖）" }
+    },
+    correctAnswer: "C",
+    notes: "膽汁由肝臟製造、無消化酵素，只能「乳化（物理變化）」脂肪，不能化學分解脂肪。"
+  },
+  {
+    id: 9,
+    category: "人體消化作用",
+    prompt: "下列對人體消化作用的敘述，何者正確？",
+    options: {
+      A: { text: "蛋白質最先在胃被分解", isCorrect: true, debug: "正確無誤" },
+      B: { text: "大腸可幫助吸收水以外的養分", isCorrect: false, debug: "多數營養素在小腸吸收。大腸也能吸收水分及部分電解質，因此本選項措辭有歧義。" },
+      C: { text: "膽汁由膽囊產生", isCorrect: false, debug: "改為：膽汁是由「肝臟」製造，膽囊僅負責儲存與濃縮" },
+      D: { text: "食道分泌腸液，有助於食物推進", isCorrect: false, debug: "改為：食道不分泌消化液（僅分泌黏液潤滑），靠肌肉蠕動推進食物" }
+    },
+    correctAnswer: "A",
+    notes: "本卷答案為 A。蛋白質在胃開始消化。大部分營養素在小腸吸收，但大腸仍可吸收水分和部分電解質，因此 B 的「水以外的養分」措辭有歧義。"
+  },
+  {
+    id: 10,
+    category: "單雙子葉植物維管束比較",
+    prompt: "觀察玉米與向日葵莖部橫切面，則下列關於這兩種植物維管束排列的描述，何者正確？",
+    options: {
+      A: { text: "兩者皆為散生排列，維持均勻輸送", isCorrect: false, debug: "改為：向日葵為雙子葉植物，維管束呈「環狀」排列" },
+      B: { text: "兩者皆為環狀排列，有利莖部加粗", isCorrect: false, debug: "改為：玉米為單子葉植物，維管束呈「散生」排列" },
+      C: { text: "玉米莖維管束為散生排列，向日葵為環狀排列", isCorrect: true, debug: "正確無誤" },
+      D: { text: "向日葵為散生排列，玉米為環狀排列", isCorrect: false, debug: "改為：順序顛倒，向日葵為環狀，玉米為散生" }
+    },
+    correctAnswer: "C",
+    notes: "單子葉（玉米）維管束為「散生」；雙子葉（向日葵）維管束為「環狀」且有形成層。"
+  },
+  {
+    id: 11,
+    category: "樹木年輪成因",
+    prompt: "樹的環紋深淺不一。下列哪一項敘述最合理？",
+    options: {
+      A: { text: "淺色環紋是在夏天形成的", isCorrect: true, debug: "依原評分選 A。淺色早材通常形成於生長季早期，實際季節因樹種和環境而異。" },
+      B: { text: "淺色環紋是在雨水較少時形成的", isCorrect: false, debug: "早材通常形成於生長季早期，不能單靠雨水多寡判定。" },
+      C: { text: "深色環紋是在氣溫較高時形成的", isCorrect: false, debug: "深色晚材通常形成於生長季後期。" },
+      D: { text: "深色環紋是在春天形成的", isCorrect: false, debug: "在典型季節性生長中，深色晚材通常形成於生長季後期。" }
+    },
+    correctAnswer: "A",
+    notes: "本卷答案為 A。淺色早材通常形成於生長季早期，細胞腔較大、細胞壁較薄。深色晚材通常形成於生長季後期，細胞腔較小、細胞壁較厚。實際形成時間因樹種與環境而異。"
+  },
+  {
+    id: 12,
+    category: "人體血管構造特性比較",
+    prompt: "有關人體內血管的比較，下列何者正確？",
+    options: {
+      A: { text: "血管中分布最廣的是動脈", isCorrect: false, debug: "改為：分布最廣、數量最多的是「微血管」" },
+      B: { text: "血壓的大小是，動脈 > 靜脈 > 微血管", isCorrect: false, debug: "改為：血壓大小順序為「動脈 > 微血管 > 靜脈」" },
+      C: { text: "心房與心室間有瓣膜，微血管則無", isCorrect: true, debug: "正確無誤" },
+      D: { text: "靜脈負責將血液帶離心臟", isCorrect: false, debug: "改為：將血液帶離心臟的是「動脈」，導回心臟的是「靜脈」" }
+    },
+    correctAnswer: "C",
+    notes: "血壓：動脈 > 微血管 > 靜脈；瓣膜存在於心臟（房室間、心室與動脈間）及四肢較大靜脈。"
+  },
+  {
+    id: 13,
+    category: "體循環回流路徑",
+    prompt: "心臟的哪一個腔室負責接受大拇指回來的血液？（甲為右心房、乙為左心室、丙為左心房、丁為右心室）",
+    options: {
+      A: { text: "甲", isCorrect: true, debug: "正確無誤" },
+      B: { text: "乙", isCorrect: false, debug: "改為：乙是左心室，負責將充氧血壓入主動脈送往全身" },
+      C: { text: "丙", isCorrect: false, debug: "改為：丙是左心房，負責接收由肺靜脈送回的血液" },
+      D: { text: "丁", isCorrect: false, debug: "改為：丁是右心室，負責將缺氧血壓入肺動脈送往肺部" }
+    },
+    correctAnswer: "A",
+    notes: "大拇指的血液經上肢靜脈回流，最後由上大靜脈進入右心房。"
+  },
+  {
+    id: 14,
+    category: "消化液酸鹼值特性",
+    prompt: "下列何者所產生消化液，其工作酸鹼值，與其他三者不同？",
+    options: {
+      A: { text: "小腸", isCorrect: false, debug: "改為：小腸分泌腸液，在小腸「弱鹼性」環境下作用" },
+      B: { text: "胃", isCorrect: true, debug: "正確無誤" },
+      C: { text: "肝", isCorrect: false, debug: "改為：肝臟製造膽汁，注入小腸在「弱鹼性」環境下作用" },
+      D: { text: "胰臟", isCorrect: false, debug: "改為：胰臟分泌胰液，注入小腸在「弱鹼性」環境下作用" }
+    },
+    correctAnswer: "B",
+    notes: "胃液含鹽酸呈「強酸性」；唾液近中性；膽汁、胰液、腸液皆在「弱鹼性」下作用。"
+  },
+  {
+    id: 15,
+    category: "小魚尾鰭觀察判讀",
+    prompt: "觀察小魚尾鰭血液流動的情形，請問何者是微血管？（a為小動脈、b為微血管、c為小靜脈）",
+    options: {
+      A: { text: "a 血管", isCorrect: false, debug: "改為：a 是分支點由粗變細的小動脈（血流方向：心臟往外）" },
+      B: { text: "b 血管", isCorrect: true, debug: "正確無誤" },
+      C: { text: "c 血管", isCorrect: false, debug: "改為：c 是由細管匯聚成粗管的小靜脈（導回心臟）" },
+      D: { text: "都不是", isCorrect: false, debug: "改為：b 僅容紅血球單行通過，為微血管" }
+    },
+    correctAnswer: "B",
+    notes: "判斷法：動脈分支進入「微血管（b）」，微血管再匯集成靜脈；微血管紅血球單行排列。"
+  },
+  {
+    id: 16,
+    category: "腦部血液循環分析",
+    prompt: "如圖為人類腦部的血管示意圖，請問下列哪些物質在乙血管中的濃度會低於甲血管？(a)廢物；(b)氧氣；(c)葡萄糖；(d)二氧化碳。",
+    options: {
+      A: { text: "abcd", isCorrect: false, debug: "改為：腦細胞會消耗氧與養分，並產生二氧化碳與廢物" },
+      B: { text: "ab", isCorrect: false, debug: "改為：(a)廢物在流經組織後濃度會上升（乙高於甲）" },
+      C: { text: "bc", isCorrect: true, debug: "正確無誤" },
+      D: { text: "ad", isCorrect: false, debug: "改為：(a)(d)為產物，流經腦部後濃度上升；消耗的是 (b)氧氣 與 (c)葡萄糖" }
+    },
+    correctAnswer: "C",
+    notes: "依原圖方向，甲為流入腦部的血管，乙為流出腦部的血管。腦組織消耗氧氣和葡萄糖，因此流出血液中這兩項較低。"
+  },
+  {
+    id: 17,
+    category: "血液成分功能辨析",
+    prompt: "下列有關血液的敘述，何者正確？",
+    options: {
+      A: { text: "血漿只負責抗體與激素的運送", isCorrect: false, debug: "改為：血漿還運送水、養分（葡萄糖、胺基酸）、代謝廢物與大部分二氧化碳" },
+      B: { text: "血液可以運送二氧化碳、廢物", isCorrect: true, debug: "正確無誤" },
+      C: { text: "血小板負責運送氧氣", isCorrect: false, debug: "改為：負責運送氧氣的是「紅血球（具血紅素）」；血小板負責血液凝固" },
+      D: { text: "各種血球數量大概相當", isCorrect: false, debug: "改為：數量差異極大，正常情況下「紅血球 ＞ 血小板 ＞ 白血球」" }
+    },
+    correctAnswer: "B",
+    notes: "血漿運送養分、廢物、激素與CO2；紅血球運氧；白血球防禦；血小板凝血。"
+  },
+  {
+    id: 18,
+    category: "木質部運輸實驗",
+    prompt: "將一段帶有葉片的植物莖插入紅色水中，一段時間後觀察葉片剖面，下列敘述何者正確？（甲為上表皮、乙為葉肉/木質部、丙為葉脈木質部、丁為下表皮、戊為葉脈）",
+    options: {
+      A: { text: "甲部位會出現紅色", isCorrect: false, debug: "改為：甲為表皮細胞，不負責運送水分，不會先變紅" },
+      B: { text: "乙部位會出現紅色", isCorrect: false, debug: "依原答案，主要染色的位置是丙所指的葉脈木質部。乙的位置須與原圖核對。" },
+      C: { text: "丙部位會出現紅色", isCorrect: true, debug: "正確無誤" },
+      D: { text: "戊部位會出現紅色", isCorrect: false, debug: "依原答案，丙所指的木質部會被染紅。戊的位置須與原圖核對。" }
+    },
+    correctAnswer: "C",
+    notes: "本卷答案為 C。染液隨水進入葉脈中的木質部。本檔對乙、戊的標示互有矛盾，位置須以原試卷附圖核對。"
+  },
+  {
+    id: 19,
+    category: "消化作用觀念除錯",
+    prompt: "關於消化，下列敘述何者錯誤？",
+    options: {
+      A: { text: "蛋白質在胃部即可開始分解為小分子", isCorrect: false, debug: "此選項正確（胃液含胃蛋白酶，先將蛋白質分解成較小片段多肽）" },
+      B: { text: "脂質在膽汁作用下，成為小分子，被吸收利用", isCorrect: true, debug: "改為：膽汁「不含酵素」，僅乳化為脂肪微滴（仍是大分子），需靠胰液分解為脂肪酸與甘油才能吸收" },
+      C: { text: "澱粉，在口腔即可開始分解為小分子", isCorrect: false, debug: "此選項正確（唾液澱粉酶可將澱粉初步分解為麥芽糖）" },
+      D: { text: "甘油是牛油的小分子", isCorrect: false, debug: "此選項正確（牛油屬於脂質，分解後的最終小分子產物為甘油與脂肪酸）" }
+    },
+    correctAnswer: "B",
+    notes: "膽汁是「物理乳化」，沒有把脂質化學分解成可吸收的小分子（需胰脂酶分解）。"
+  },
+  {
+    id: 20,
+    category: "心血管與淋巴系統關係",
+    prompt: "圖為心血管系統與淋巴系統圖，下列何者正確？（甲為組織細胞間的組織液、乙為淋巴管、丙為微血管）",
+    options: {
+      A: { text: "甲為靜脈", isCorrect: false, debug: "改為：甲由微血管滲出，位於細胞間隙，為「組織液」" },
+      B: { text: "乙為淋巴管", isCorrect: true, debug: "正確無誤" },
+      C: { text: "丙為淋巴", isCorrect: false, debug: "改為：丙為微血管（血液在其中流動）" },
+      D: { text: "甲、乙內流動之液體成分完全相同", isCorrect: false, debug: "改為：成分類似但不完全相同（組織液進入淋巴管後稱為淋巴，內含淋巴球）" }
+    },
+    correctAnswer: "B",
+    notes: "血漿中的部分液體由微血管濾出，成為組織液。部分組織液進入淋巴管後稱為淋巴。"
+  },
+  {
+    id: 21,
+    category: "呼吸心跳脈搏關係",
+    prompt: "用等長時間測量，人體呼吸次數、心跳次數、脈搏次數的關係，下列何者正確？",
+    options: {
+      A: { text: "人在睡眠時，呼吸次數，比心跳次數多", isCorrect: false, debug: "正常睡眠時，心跳次數通常多於呼吸次數。" },
+      B: { text: "正常情況下，心跳次數會永遠等於脈搏次數", isCorrect: true, debug: "正常情況下，同一段時間內，心跳與脈搏次數相等。" },
+      C: { text: "緊張時，心跳速度加快，此時心搏次數會大於脈搏次數", isCorrect: false, debug: "正常情況下，心跳加快時，脈搏通常也會加快。" },
+      D: { text: "睡覺時，心跳速度變慢，此時心搏次數會小於脈搏次數", isCorrect: false, debug: "正常情況下，睡眠時心跳變慢，脈搏通常也會變慢。" }
+    },
+    correctAnswer: "B",
+    notes: "正常情況下，每次有效心搏會在動脈產生一次脈搏，因此同一段時間內，心跳次數與脈搏次數相等。"
+  },
+  {
+    id: 22,
+    category: "樹幹環狀剝皮效應",
+    prompt: "木本植物莖的主幹被環狀剝除，隨後造成植物的死亡；其死亡過程有下列四個過程：(甲)葉片枯死；(乙)根部細胞死亡；(丙)無法運送水分；(丁)無法運送養分。請依序排列出其過程？",
+    options: {
+      A: { text: "甲乙丙丁", isCorrect: false, debug: "改為：環狀剝皮首先破壞的是外側的韌皮部" },
+      B: { text: "乙丙甲丁", isCorrect: false, debug: "改為：第一步是養分受阻 (丁)，並非直接根部死亡" },
+      C: { text: "丁丙乙甲", isCorrect: false, debug: "改為：根部先缺養分死亡 (乙) 後，才無法吸收水分 (丙)" },
+      D: { text: "丁乙丙甲", isCorrect: true, debug: "正確無誤" }
+    },
+    correctAnswer: "D",
+    notes: "環狀剝皮：韌皮部受損 ➔ (丁)養分無法向下運送 ➔ (乙)根部缺養分死亡 ➔ (丙)無法吸水 ➔ (甲)葉枯死。"
+  },
+  {
+    id: 23,
+    category: "樹木年輪與早晚材",
+    prompt: "某木本植物的年輪紋如圖，下列敘述何者錯誤？（乙為淺色環紋/早材、甲為深色環紋/晚材）",
+    options: {
+      A: { text: "甲處的細胞比乙處的細胞小", isCorrect: false, debug: "早材的細胞腔通常較大，晚材的細胞腔通常較小。" },
+      B: { text: "此木材為形成層向外增生或所形成的", isCorrect: true, debug: "改為：木材是由形成層向「內」增生的木質部所形成" },
+      C: { text: "甲處細胞的生長速度比乙處的細胞慢", isCorrect: false, debug: "晚材形成於生長季後期，早材形成於生長季早期。" },
+      D: { text: "甲處細胞的功能是負責水分運輸", isCorrect: false, debug: "此選項敘述正確（甲處為木質部，具運輸水分功能）" }
+    },
+    correctAnswer: "B",
+    notes: "形成層向內產生次生木質部，向外產生次生韌皮部。早材通常形成於生長季早期，晚材通常形成於生長季後期。"
+  },
+  {
+    id: 24,
+    category: "動靜脈結構比較表",
+    prompt: "如表為人體的動脈和靜脈差異比較，則哪幾項是正確的？（甲）管壁；（乙）與心臟的連接；（丙）血流方向；（丁）血流速度。",
+    options: {
+      A: { text: "甲、丙", isCorrect: false, debug: "改為：丁（動脈血流速度快、靜脈慢）也是正確的" },
+      B: { text: "甲、丙、丁", isCorrect: true, debug: "正確無誤" },
+      C: { text: "乙、丙、丁", isCorrect: false, debug: "改為：乙錯誤（最粗動脈與心室相連、最粗靜脈與心房相連，表格內容寫反了）" },
+      D: { text: "甲、乙、丙、丁", isCorrect: false, debug: "改為：乙錯誤，不可選" }
+    },
+    correctAnswer: "B",
+    notes: "本卷答案為 B。依原表判讀。動脈把血液帶離心臟，主要出自心室。靜脈把血液帶回心臟，主要匯入心房。"
+  },
+  {
+    id: 25,
+    category: "心臟瓣膜與防倒流機制",
+    prompt: "對心臟的描述，下列何者正確？",
+    options: {
+      A: { text: "心臟舒張時，動脈與心室間瓣膜會防止血液倒流", isCorrect: true, debug: "心室舒張時，半月瓣（動脈瓣）閉合防止動脈血液倒流回心室" },
+      B: { text: "心臟舒張時，心房與心室間瓣膜會防止血液倒流", isCorrect: false, debug: "改為：心室舒張時，房室瓣開啟讓血液流入心室" },
+      C: { text: "心臟收縮時，動脈與心室間瓣膜會防止血液倒流", isCorrect: false, debug: "改為：心室收縮時，半月瓣被推開讓血液流入動脈" },
+      D: { text: "心臟收縮時，心房與動脈間瓣膜會防止血液倒流", isCorrect: false, debug: "心室收縮時，房室瓣關閉防止血液逆流回心房" }
+    },
+    correctAnswer: "A",
+    notes: "房室瓣（房室間）在心室收縮時關閉防止逆流；動脈瓣（動室間）在心室舒張時關閉防止逆流。"
+  },
+  {
+    id: 26,
+    category: "血液成分與養分運輸",
+    prompt: "當運動後，身體需要把更多氧氣和養分送到肌肉內。則下列哪一項血液成分與「運送養分」最有關聯？",
+    options: {
+      A: { text: "紅血球", isCorrect: false, debug: "改為：紅血球主要負責攜帶「氧氣」" },
+      B: { text: "血小板", isCorrect: false, debug: "改為：血小板負責「血液凝固」防止失血" },
+      C: { text: "白血球", isCorrect: false, debug: "改為：白血球負責「防禦與吞噬病原體」" },
+      D: { text: "血漿", isCorrect: true, debug: "正確無誤" }
+    },
+    correctAnswer: "D",
+    notes: "血漿含有水分，主要負責運送「葡萄糖、胺基酸等養分」、二氧化碳、代謝廢物與激素。"
+  },
+  {
+    id: 27,
+    category: "植物水分與礦物質運輸",
+    prompt: "為使植物長得健壯，需要定期施肥與澆水，請問植物如何運輸肥料、礦物質與水分？",
+    options: {
+      A: { text: "肥料由韌皮部單向輸送", isCorrect: false, debug: "改為：植物從根部吸收溶於水的肥料礦物質，是由「木質部」輸送" },
+      B: { text: "水分由木質部雙向輸送", isCorrect: false, debug: "改為：木質部運送水分方向為「單向（由下而上）」" },
+      C: { text: "礦物質由木質部單向輸送", isCorrect: true, debug: "正確無誤" },
+      D: { text: "水分及肥料皆由韌皮部雙向輸送", isCorrect: false, debug: "改為：水分與肥料由「木質部單向」自根向上運送" }
+    },
+    correctAnswer: "C",
+    notes: "根部吸收水分與溶於水的肥料礦物質，全靠「木質部」單向（由下而上）運輸。"
+  },
+  {
+    id: 28,
+    category: "心臟各腔室含氧量",
+    prompt: "心臟中，血液的含氧濃度高低，下列何者正確？",
+    options: {
+      A: { text: "右心房 > 左心室 > 左心房 > 右心室", isCorrect: false, debug: "正常血液循環中，左心血液含氧量高於右心。" },
+      B: { text: "左心房 > 左心室 > 右心房 > 右心室", isCorrect: true, debug: "依原評分選 B。左心含氧量高於右心，同側心房與心室的含氧量無法由題目排出嚴格高低。" },
+      C: { text: "左心室 > 左心房 > 右心室 > 右心房", isCorrect: false, debug: "不能從血液流經心房再到心室的順序推定同側心腔的含氧量高低。" },
+      D: { text: "右心室 > 左心房 > 左心室 > 右心房", isCorrect: false, debug: "改為：右心室為缺氧血，含氧量低" }
+    },
+    correctAnswer: "B",
+    notes: "本卷答案為 B。肺靜脈送回的充氧血由左心房流入左心室，全身回流的含氧量較低的血液由右心房流入右心室。可比較左心與右心，題目資訊不足以支持同側心房與心室的嚴格排序。"
+  },
+  {
+    id: 29,
+    category: "體液成分滲透關係",
+    prompt: "附圖為血液和淋巴成分的關係圖，由圖可知乙液體所含的成分比甲液體少，下列相關敘述何者錯誤？（甲為血液、乙為淋巴）",
+    options: {
+      A: { text: "甲有血小板，乙沒有", isCorrect: false, debug: "此選項敘述正確（血小板無法穿過微血管壁進入組織液與淋巴）" },
+      B: { text: "甲乙皆有水分", isCorrect: false, debug: "此選項敘述正確（水分皆為兩者的主要成分）" },
+      C: { text: "甲有紅血球，乙沒有", isCorrect: false, debug: "此選項敘述正確（正常情況下紅血球無法滲出血管）" },
+      D: { text: "甲有白血球，乙沒有", isCorrect: true, debug: "改為：乙（淋巴）含有「淋巴球（白血球的一種）」，負責免疫反應" }
+    },
+    correctAnswer: "D",
+    notes: "紅血球與血小板無法穿出微血管；白血球可藉變形蟲運動穿出，故淋巴（乙）內含有白血球。"
+  },
+  {
+    id: 30,
+    category: "心輸出量計算",
+    prompt: "心臟每分鐘的心跳約 72 下，若每次送出血液的量約 40 毫升，則每分鐘大約裝滿幾個 1 公升的寶特瓶？",
+    options: {
+      A: { text: "6 個", isCorrect: false, debug: "總量為 2.88 公升，約相當於 3 瓶。" },
+      B: { text: "5 個", isCorrect: false, debug: "改為：計算總量約為 2.88 公升" },
+      C: { text: "4 個", isCorrect: false, debug: "改為：計算總量約為 2.88 公升" },
+      D: { text: "3 個", isCorrect: true, debug: "以近似值計，2.88 公升約相當於 3 瓶。" }
+    },
+    correctAnswer: "D",
+    notes: "72 × 40 mL = 2880 mL = 2.88 公升，約相當於 3 瓶。若以「完全裝滿」計算，可裝滿 2 瓶，另有 0.88 公升。本題以近似值計，選 D。"
+  },
+  {
+    id: 31,
+    category: "排泄與排遺定義",
+    prompt: "下列對於 排遺 的敘述何者錯誤？",
+    options: {
+      A: { text: "會有剝落的腸壁細胞", isCorrect: false, debug: "此選項敘述正確（糞便中含有脫落的腸道上皮細胞）" },
+      B: { text: "由尿道排出體外", isCorrect: true, debug: "改為：排遺（糞便）是由「肛門」排出；由尿道排出的是排泄物（尿液）" },
+      C: { text: "會有剝落的腸內細菌", isCorrect: false, debug: "此選項敘述正確（糞便中大量成分為共生細菌）" },
+      D: { text: "未被消化吸收，最後由小腸進入大腸的物質", isCorrect: false, debug: "此選項敘述正確（植物纖維等未消化殘渣形成糞便）" }
+    },
+    correctAnswer: "B",
+    notes: "排遺是將糞便經肛門排出。排泄是移除代謝廢物，例如腎臟將尿素排入尿液，肺將二氧化碳呼出。"
+  },
+  {
+    id: 32,
+    category: "小腸絨毛微血管血液變化",
+    prompt: "小腸絨毛模式圖中甲、乙二血管，如圖，下列敘述何者正確？（甲為小動脈/流入、乙為小靜脈/流出）",
+    options: {
+      A: { text: "血液中氧濃度，甲血管 < 乙血管", isCorrect: false, debug: "改為：絨毛細胞消耗氧氣，流入的甲血管含氧量「大於」流出的乙血管" },
+      B: { text: "血液中葡萄糖等養分含量，甲血管 < 乙血管", isCorrect: true, debug: "正確無誤（小腸絨毛吸收養分後，經由乙小靜脈運出，故乙養分較高）" },
+      C: { text: "管壁厚度，甲血管 < 乙血管", isCorrect: false, debug: "改為：小動脈（甲）管壁厚度「大於」小靜脈（乙）" },
+      D: { text: "甲血管將血液帶回心臟，乙血管將血液帶離心臟", isCorrect: false, debug: "改為：甲為動脈（帶離心臟），乙為靜脈（導回心臟）" }
+    },
+    correctAnswer: "B",
+    notes: "血液流經小腸絨毛吸收養分：流出之小靜脈（乙）的「葡萄糖、胺基酸等養分」濃度高於流入之小動脈（甲）。"
+  },
+  {
+    id: 33,
+    category: "充氧血與缺氧血辨識",
+    prompt: "對於血液的敘述下列何者正確？",
+    options: {
+      A: { text: "自肺靜脈流出的血，稱為缺氧血", isCorrect: false, debug: "改為：肺靜脈剛從肺部進行氣體交換回來，為「充氧血」" },
+      B: { text: "自主動脈流出的血，稱為缺氧血", isCorrect: false, debug: "改為：主動脈承接左心室血液，為「充氧血」" },
+      C: { text: "自肺動脈流出的血，呈暗紅色", isCorrect: true, debug: "正確無誤（肺動脈承接右心室送往肺部交換的缺氧血，呈暗紅色）" },
+      D: { text: "自主動脈流出的血，呈暗紅色", isCorrect: false, debug: "改為：主動脈富含氧氣，呈「鮮紅色」" }
+    },
+    correctAnswer: "C",
+    notes: "肺動脈流的是缺氧血（暗紅色）；肺靜脈、主動脈流的是充氧血（鮮紅色）。"
+  },
+  {
+    id: 34,
+    category: "循環系統瓣膜機制",
+    prompt: "對於瓣膜此構造，下列敘述何者正確？",
+    options: {
+      A: { text: "淋巴管內有瓣膜", isCorrect: true, debug: "收集淋巴的淋巴管常有瓣膜，可防止淋巴逆流。" },
+      B: { text: "大靜脈管內無瓣膜", isCorrect: false, debug: "四肢許多靜脈有瓣膜。是否有瓣膜取決於血管部位，因此「大靜脈」的範圍過廣。" },
+      C: { text: "動脈管內有瓣膜", isCorrect: false, debug: "改為：一般動脈管壁內無瓣膜（僅在心室與大動脈交界出口有動脈瓣）" },
+      D: { text: "微血管內有瓣膜", isCorrect: false, debug: "改為：微血管管壁極薄僅一層細胞，內部「完全無瓣膜」" }
+    },
+    correctAnswer: "A",
+    notes: "本卷答案為 A。許多收集淋巴的淋巴管有瓣膜，可防止倒流。靜脈是否有瓣膜取決於部位，四肢許多靜脈有瓣膜。"
+  },
+  {
+    id: 35,
+    category: "血球形態與特徵",
+    prompt: "對於血球，下列敘述何者正確？",
+    options: {
+      A: { text: "成圓球形的血球是紅血球", isCorrect: false, debug: "改為：成熟紅血球呈「雙凹圓盤狀」，並非圓球形" },
+      B: { text: "血球中體積最小，但數目最多的血球是血小板", isCorrect: false, debug: "改為：血球中「數目最多」的是紅血球（體積最小的是血小板）" },
+      C: { text: "可吞噬病原體的是血小板", isCorrect: false, debug: "改為：具有吞噬病原體功能的是「白血球」" },
+      D: { text: "血球中數量最少的是白血球", isCorrect: true, debug: "正確無誤" }
+    },
+    correctAnswer: "D",
+    notes: "紅血球為雙凹圓盤狀且數量最多；白血球體積最大、數量最少且有細胞核；血小板最小負責凝血。"
+  },
+  {
+    id: 36,
+    category: "小魚尾鰭血流判讀",
+    prompt: "使用複式顯微鏡，拍下所觀察小魚尾鰭的血液流動情形，如圖所示（甲由粗變細為小動脈、乙為微血管、丙由細匯粗為小靜脈），下列相關敘述何者正確？",
+    options: {
+      A: { text: "甲是將血液輸往心臟的血管", isCorrect: false, debug: "改為：甲為小動脈，是將血液「帶離心臟」輸往微血管的血管" },
+      B: { text: "小魚心臟的實際位置是在觀察者的右邊", isCorrect: true, debug: "正確無誤（顯微鏡影像上下顛倒、左右相反；甲血流在視野中向右，實際向左流，故心臟在右側）" },
+      C: { text: "丙管內血液的流速最慢", isCorrect: false, debug: "改為：血液流速最慢的血管是「乙（微血管）」" },
+      D: { text: "乙管的管壁最薄，紅血球可經由乙管進入組織", isCorrect: false, debug: "改為：紅血球「不可」穿出微血管進入組織，僅能單行排列通過" }
+    },
+    correctAnswer: "B",
+    notes: "本卷答案為 B。複式顯微鏡影像上下、左右均反轉。依原圖的視野血流方向，再換算實際方向及心臟所在位置。"
+  },
+  {
+    id: 37,
+    category: "三種血球綜合功能",
+    prompt: "關於血球的功能，下列哪些敘述是正確的？",
+    options: {
+      A: { text: "微血管破裂時，數量最多的血球，會幫助凝血", isCorrect: false, debug: "改為：幫助凝血的是「血小板」，數量最多的血球是紅血球" },
+      B: { text: "雙凹圓盤狀的血球，會產生抗體，抵抗病原體", isCorrect: false, debug: "改為：雙凹圓盤狀是「紅血球（運氧）」；產生抗體的是白血球（淋巴球）" },
+      C: { text: "形狀不規則的血球，會負責運送氧氣", isCorrect: false, debug: "改為：形狀不規則的血小板負責凝血；運送氧氣的是雙凹圓盤狀的紅血球" },
+      D: { text: "受病原體感染時，有細胞核的血球數量會增加", isCorrect: true, debug: "白血球具有細胞核，感染時其數量可能增加。" }
+    },
+    correctAnswer: "D",
+    notes: "具細胞核的血球是白血球。感染時白血球數量可能增加。白血球有多種免疫功能，部分種類可吞噬病原體。"
+  },
+  {
+    id: 38,
+    category: "組織微血管物質交換",
+    prompt: "人體內某處細胞和微血管間進行物質交換的情形，下列相關敘述何者正確？（甲為細胞釋出進入微血管的物質、乙為微血管滲入細胞的物質）",
+    options: {
+      A: { text: "若此處為肺臟，則甲為二氧化碳，乙為氧氣", isCorrect: false, debug: "改為：肺泡交換時，進入微血管的甲應為氧氣，自微血管排出的乙應為二氧化碳" },
+      B: { text: "若此處為小腸，則甲可能為澱粉，乙可能為乳酸", isCorrect: false, debug: "改為：澱粉為大分子無法直接進入微血管，小腸吸收進入微血管的應為葡萄糖" },
+      C: { text: "若此處為肝臟，則甲為氧氣，乙為二氧化碳", isCorrect: false, debug: "改為：肝臟細胞消耗氧氣（乙）並將二氧化碳（甲）排入微血管，選項甲乙方向寫反" },
+      D: { text: "若此處為大腦，則甲可能為廢物，乙可能為葡萄糖", isCorrect: true, debug: "正確無誤（大腦細胞將代謝廢物「甲」排入微血管，微血管提供葡萄糖等養分「乙」給腦細胞）" }
+    },
+    correctAnswer: "D",
+    notes: "組織交換：微血管將氧氣與養分（葡萄糖）釋給組織細胞；細胞將二氧化碳與代謝廢物排入血液。"
+  },
+  {
+    id: 39,
+    category: "植物莖維管束構造辨識",
+    prompt: "圖一表示某植物莖內的維管束構造（甲外韌皮部、乙內木質部），圖二表示該植物葉片剖面圖（丙上木質部、丁下韌皮部），圖三表示該植物莖內物質運輸方向（戊向上、己向下）。關於圖中各構造與運輸方向的關係，下列敘述何者正確？",
+    options: {
+      A: { text: "甲與丁相連通，運輸方向可以是戊和己", isCorrect: true, debug: "正確無誤（甲與丁皆為韌皮部，負責運送養分，運送方向可向上戊或向下己雙向運輸）" },
+      B: { text: "甲與丙相連通，運輸方向如戊所示", isCorrect: false, debug: "改為：甲為韌皮部，葉脈中對應的是下方的「丁（韌皮部）」" },
+      C: { text: "乙與丁相連通，運輸方向可以是戊和己", isCorrect: false, debug: "改為：乙為木質部，對應葉脈上方的「丙（木質部）」，且僅能單向向上(戊)" },
+      D: { text: "乙與丙相連通，運輸方向如己所示", isCorrect: false, debug: "改為：木質部（乙、丙）運送水分的方向只能向上（戊），不可向下（己）" }
+    },
+    correctAnswer: "A",
+    notes: "外韌內木：莖外側甲為韌皮部，連通葉脈下方丁（韌皮部），養分可雙向（戊向上、己向下）運送。"
+  },
+  {
+    id: 40,
+    category: "飲食與消化作用綜合情境",
+    prompt: "依據短文（早餐燒餅配豆漿），下列敘述何者正確？",
+    options: {
+      A: { text: "燒餅中的澱粉，在口中咀嚼會產生葡萄糖，而有甜味，所以，澱粉只會在口中進行分解", isCorrect: false, debug: "改為：唾液僅將澱粉初步分解為麥芽糖（非葡萄糖），未分解的澱粉在「小腸」會繼續分解" },
+      B: { text: "豆漿中的蛋白質，在胃中就被分解成小分子，所以，蛋白質只會在胃中進行分解", isCorrect: false, debug: "改為：蛋白質在胃僅初步分解為多肽，最後在「小腸」由胰液與腸液分解為胺基酸" },
+      C: { text: "燒餅中的澱粉與豆漿中的蛋白質，到了小腸中會繼續被分解，並為小腸所吸收", isCorrect: true, debug: "正確無誤" },
+      D: { text: "豆漿中大量的水分與食物殘渣最後進入大腸，水分也最主要由大腸負起吸收責任", isCorrect: false, debug: "改為：人體大部分的水分主要是在「小腸」被吸收，大腸僅吸收剩餘的水分" }
+    },
+    correctAnswer: "C",
+    notes: "小腸是主要的消化與吸收器官；澱粉、蛋白質與脂質皆在小腸徹底分解為小分子並完成吸收。"
+  }
+];
+
+// 執行期全域狀態
+const state = {
+  currentQIndex: 0,
+  userClass: "701",
+  seatNumber: "",
+  rawScore: 0,
+  hp: 100,
+  flaggedErrors: new Set(),
+  answeredMap: new Map(),
+  timerInterval: null,
+  remainSeconds: 8,
+  isTimerLocked: true,
+  filterMode: 'all',
+  gasApiUrl: localStorage.getItem("gas_exam_api_url") || ""
+};
+
+// DOM 元素快取
+const dom = {
+  loginModal: document.getElementById("loginModal"),
+  classSelect: document.getElementById("classSelect"),
+  seatNumber: document.getElementById("seatNumber"),
+  rawScore: document.getElementById("rawScore"),
+  btnLoginConfirm: document.getElementById("btnLoginConfirm"),
+  displayMeta: document.getElementById("displayMeta"),
+  hpText: document.getElementById("hpText"),
+  hpBar: document.getElementById("hpBar"),
+  navGrid: document.getElementById("navGrid"),
+  filterAll: document.getElementById("filterAll"),
+  filterErrors: document.getElementById("filterErrors"),
+  errorCountPill: document.getElementById("errorCountPill"),
+  currentQNumberBadge: document.getElementById("currentQNumberBadge"),
+  currentQCategoryBadge: document.getElementById("currentQCategoryBadge"),
+  timerBadge: document.getElementById("timerBadge"),
+  questionPrompt: document.getElementById("questionPrompt"),
+  chkSelfFlag: document.getElementById("chkSelfFlag"),
+  optionsContainer: document.getElementById("optionsContainer"),
+  explanationText: document.getElementById("explanationText"),
+  btnPrevQ: document.getElementById("btnPrevQ"),
+  btnNextQ: document.getElementById("btnNextQ"),
+  waitWarningModal: document.getElementById("waitWarningModal"),
+  waitCountDisplay: document.getElementById("waitCountDisplay"),
+  btnDismissWarning: document.getElementById("btnDismissWarning"),
+  completionModal: document.getElementById("completionModal"),
+  summaryRawScore: document.getElementById("summaryRawScore"),
+  summaryErrorCount: document.getElementById("summaryErrorCount"),
+  summaryFinalHp: document.getElementById("summaryFinalHp"),
+  parentSignature: document.getElementById("parentSignature"),
+  btnSubmitFinalData: document.getElementById("btnSubmitFinalData"),
+  dashboardModal: document.getElementById("dashboardModal"),
+  dashboardClassIndicator: document.getElementById("dashboardClassIndicator"),
+  btnOpenDashboard: document.getElementById("btnOpenDashboard"),
+  btnCloseDashboard: document.getElementById("btnCloseDashboard"),
+  topErrorsList: document.getElementById("topErrorsList"),
+  seatsMatrixGrid: document.getElementById("seatsMatrixGrid"),
+  settingsModal: document.getElementById("settingsModal"),
+  btnOpenSettings: document.getElementById("btnOpenSettings"),
+  backendApiUrl: document.getElementById("backendApiUrl"),
+  btnSaveSettings: document.getElementById("btnSaveSettings")
+};
+
+// 系統初始化
+document.addEventListener("DOMContentLoaded", () => {
+  setupEventListeners();
+  loadCachedState();
+});
+
+function setupEventListeners() {
+  dom.btnLoginConfirm.addEventListener("click", handleLogin);
+  dom.filterAll.addEventListener("click", () => setFilterMode('all'));
+  dom.filterErrors.addEventListener("click", () => setFilterMode('errors'));
+  dom.chkSelfFlag.addEventListener("change", handleToggleSelfFlag);
+  dom.btnPrevQ.addEventListener("click", () => navigateQuestion(-1));
+  dom.btnNextQ.addEventListener("click", () => navigateQuestion(1));
+  dom.btnDismissWarning.addEventListener("click", dismissWarningModal);
+  dom.btnSubmitFinalData.addEventListener("click", submitFinalPayload);
+  dom.btnOpenDashboard.addEventListener("click", openDashboardModal);
+  dom.btnCloseDashboard.addEventListener("click", () => dom.dashboardModal.classList.remove("active"));
+  dom.btnOpenSettings.addEventListener("click", () => {
+    dom.backendApiUrl.value = state.gasApiUrl;
+    dom.settingsModal.classList.add("active");
+  });
+  dom.btnSaveSettings.addEventListener("click", () => {
+    state.gasApiUrl = dom.backendApiUrl.value.trim();
+    localStorage.setItem("gas_exam_api_url", state.gasApiUrl);
+    dom.settingsModal.classList.remove("active");
+    alert("後端 API 網址設定已儲存！");
+  });
+}
+
+function handleLogin() {
+  const seat = parseInt(dom.seatNumber.value, 10);
+  const score = parseInt(dom.rawScore.value, 10);
+
+  if (isNaN(seat) || seat < 1 || seat > 45) {
+    alert("請輸入有效的座號 (1 至 45)");
+    return;
+  }
+  if (isNaN(score) || score < 0 || score > 100) {
+    alert("請輸入有效的段考分數 (0 至 100)");
+    return;
+  }
+
+  state.userClass = dom.classSelect.value;
+  state.seatNumber = seat;
+  state.rawScore = score;
+  state.hp = score;
+
+  dom.displayMeta.textContent = `班級：${state.userClass} | 座號：${state.seatNumber}號 | 原始得分：${state.rawScore}分`;
+  updateHpDisplay();
+
+  dom.loginModal.classList.remove("active");
+  buildNavGrid();
+  loadQuestion(0);
+  saveLocalState();
+}
+
+// 建立 40 題導航環
+function buildNavGrid() {
+  dom.navGrid.innerHTML = "";
+  examQuestions.forEach((q, idx) => {
+    const btn = document.createElement("button");
+    btn.className = "nav-circle";
+    btn.textContent = q.id;
+    btn.dataset.index = idx;
+    btn.addEventListener("click", () => {
+      if (state.isTimerLocked && idx !== state.currentQIndex) {
+        showWaitWarning();
+        return;
+      }
+      loadQuestion(idx);
+    });
+    dom.navGrid.appendChild(btn);
+  });
+  refreshNavGrid();
+}
+
+function refreshNavGrid() {
+  const buttons = dom.navGrid.querySelectorAll(".nav-circle");
+  buttons.forEach((btn, idx) => {
+    btn.classList.remove("current", "flagged-error", "passed");
+    if (idx === state.currentQIndex) btn.classList.add("current");
+    if (state.flaggedErrors.has(idx)) btn.classList.add("flagged-error");
+    else if (state.answeredMap.has(idx)) btn.classList.add("passed");
+
+    if (state.filterMode === 'errors') {
+      btn.style.display = state.flaggedErrors.has(idx) ? 'flex' : 'none';
+    } else {
+      btn.style.display = 'flex';
+    }
+  });
+  dom.errorCountPill.textContent = state.flaggedErrors.size;
+}
+
+function setFilterMode(mode) {
+  state.filterMode = mode;
+  if (mode === 'all') {
+    dom.filterAll.classList.add("active");
+    dom.filterErrors.classList.remove("active");
+  } else {
+    dom.filterAll.classList.remove("active");
+    dom.filterErrors.classList.add("active");
+  }
+  refreshNavGrid();
+}
+
+// 載入特定題目
+function loadQuestion(index) {
+  state.currentQIndex = index;
+  const q = examQuestions[index];
+
+  dom.currentQNumberBadge.textContent = `第 ${q.id} 題`;
+  dom.currentQCategoryBadge.textContent = q.category;
+  dom.questionPrompt.textContent = `${q.id}. ${q.prompt}`;
+  dom.chkSelfFlag.checked = state.flaggedErrors.has(index);
+
+  renderOptions(q);
+  dom.explanationText.textContent = q.notes;
+
+  // 檢查是否為最後一題控制按鈕文字
+  if (index === examQuestions.length - 1) {
+    dom.btnNextQ.textContent = "完成闖關並結算";
+  } else {
+    dom.btnNextQ.textContent = "下一題";
+  }
+  dom.btnPrevQ.disabled = (index === 0);
+
+  refreshNavGrid();
+  startTimerGuard();
+}
+
+// 動態渲染選項與除錯資訊
+function renderOptions(question) {
+  dom.optionsContainer.innerHTML = "";
+  const userAnswer = state.answeredMap.get(state.currentQIndex);
+
+  Object.entries(question.options).forEach(([key, opt]) => {
+    const item = document.createElement("div");
+    item.className = "option-item";
+
+    if (userAnswer) {
+      if (opt.isCorrect) {
+        item.classList.add("selected-correct");
+      } else if (userAnswer === key) {
+        item.classList.add("selected-wrong");
+      }
+    }
+
+    item.innerHTML = `
+      <div class="option-text-row">
+        <span class="option-key">(${key})</span>
+        <span class="option-text">${opt.text}</span>
+      </div>
+      ${userAnswer ? `<div class="option-explanation"><strong>解析：</strong>${opt.debug}</div>` : ''}
+    `;
+
+    item.addEventListener("click", () => {
+      handleSelectOption(key, opt.isCorrect);
+    });
+
+    dom.optionsContainer.appendChild(item);
+  });
+}
+
+function handleSelectOption(selectedKey, isCorrect) {
+  const currentQ = examQuestions[state.currentQIndex];
+  state.answeredMap.set(state.currentQIndex, selectedKey);
+
+  if (isCorrect) {
+    if (state.hp < 100) state.hp = Math.min(100, state.hp + 2);
+  } else {
+    state.hp = Math.max(0, state.hp - 5);
+    state.flaggedErrors.add(state.currentQIndex);
+    dom.chkSelfFlag.checked = true;
+  }
+
+  updateHpDisplay();
+  renderOptions(currentQ);
+  refreshNavGrid();
+  saveLocalState();
+}
+
+function handleToggleSelfFlag(e) {
+  if (e.target.checked) {
+    state.flaggedErrors.add(state.currentQIndex);
+  } else {
+    state.flaggedErrors.delete(state.currentQIndex);
+  }
+  refreshNavGrid();
+  saveLocalState();
+}
+
+// 8 秒防呆計時邏輯
+function startTimerGuard() {
+  clearInterval(state.timerInterval);
+  state.remainSeconds = 8;
+  state.isTimerLocked = true;
+  dom.timerBadge.textContent = `檢討計時中：${state.remainSeconds}s`;
+  dom.timerBadge.style.color = "var(--warning-amber)";
+
+  state.timerInterval = setInterval(() => {
+    state.remainSeconds--;
+    if (state.remainSeconds > 0) {
+      dom.timerBadge.textContent = `檢討計時中：${state.remainSeconds}s`;
+      dom.waitCountDisplay.textContent = state.remainSeconds;
+    } else {
+      clearInterval(state.timerInterval);
+      state.isTimerLocked = false;
+      dom.timerBadge.textContent = `已完成審題 ✓`;
+      dom.timerBadge.style.color = "var(--success-green)";
+      dom.btnDismissWarning.disabled = false;
+      dom.btnDismissWarning.textContent = "我已知曉並繼續檢討";
+    }
+  }, 1000);
+}
+
+function navigateQuestion(offset) {
+  const targetIndex = state.currentQIndex + offset;
+  if (state.isTimerLocked) {
+    showWaitWarning();
+    return;
+  }
+  if (targetIndex >= 0 && targetIndex < examQuestions.length) {
+    loadQuestion(targetIndex);
+  } else if (targetIndex >= examQuestions.length) {
+    showCompletionSummary();
+  }
+}
+
+function showWaitWarning() {
+  dom.waitCountDisplay.textContent = state.remainSeconds;
+  dom.btnDismissWarning.disabled = true;
+  dom.btnDismissWarning.textContent = `審題時間未滿 (${state.remainSeconds}s)`;
+  dom.waitWarningModal.classList.add("active");
+}
+
+function dismissWarningModal() {
+  dom.waitWarningModal.classList.remove("active");
+}
+
+function updateHpDisplay() {
+  dom.hpText.textContent = `${state.hp} / 100`;
+  dom.hpBar.style.width = `${state.hp}%`;
+  if (state.hp <= 30) {
+    dom.hpBar.classList.add("danger");
+  } else {
+    dom.hpBar.classList.remove("danger");
+  }
+}
+
+function showCompletionSummary() {
+  dom.summaryRawScore.textContent = state.rawScore;
+  dom.summaryErrorCount.textContent = state.flaggedErrors.size;
+  dom.summaryFinalHp.textContent = state.hp;
+  dom.completionModal.classList.add("active");
+}
+
+// 提交資料至 Google Apps Script 後端
+async function submitFinalPayload() {
+  const signature = dom.parentSignature.value.trim();
+  if (!signature) {
+    alert("請確實填寫學生簽名或家長查閱註記！");
+    return;
+  }
+
+  const payload = {
+    classCode: state.userClass,
+    seatNumber: state.seatNumber,
+    rawScore: state.rawScore,
+    finalHp: state.hp,
+    errorCount: state.flaggedErrors.size,
+    errorQuestions: Array.from(state.flaggedErrors).map(idx => examQuestions[idx].id),
+    signature: signature,
+    timestamp: new Date().toISOString()
+  };
+
+  dom.btnSubmitFinalData.disabled = true;
+  dom.btnSubmitFinalData.textContent = "上傳中，請稍候...";
+
+  if (!state.gasApiUrl) {
+    alert("本地端模擬上傳成功！（尚未設定 Google Apps Script URL）");
+    dom.btnSubmitFinalData.disabled = false;
+    dom.btnSubmitFinalData.textContent = "上傳成功";
+    dom.completionModal.classList.remove("active");
+    return;
+  }
+
+  try {
+    const response = await fetch(state.gasApiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if (result.status === "success") {
+      alert("恭喜！段考檢討數據與認證已成功送出！");
+      dom.completionModal.classList.remove("active");
+    } else {
+      alert("上傳失敗：" + result.message);
+    }
+  } catch (err) {
+    console.error("提交失敗", err);
+    alert("上傳發生網路錯誤，已儲存於瀏覽器快取中！");
+  } finally {
+    dom.btnSubmitFinalData.disabled = false;
+    dom.btnSubmitFinalData.textContent = "上傳紀錄並送出認證";
+  }
+}
+
+// 大螢幕看板與即時輪詢
+function openDashboardModal() {
+  dom.dashboardClassIndicator.textContent = `目前顯示班級：${state.userClass}`;
+  dom.dashboardModal.classList.add("active");
+  renderSeatsGrid(new Set([state.seatNumber]));
+  fetchDashboardRemote();
+}
+
+function renderSeatsGrid(submittedSet) {
+  dom.seatsMatrixGrid.innerHTML = "";
+  for (let i = 1; i <= 45; i++) {
+    const cell = document.createElement("div");
+    cell.className = "seat-matrix-cell";
+    cell.textContent = i;
+    if (submittedSet.has(i)) {
+      cell.classList.add("done");
+    }
+    dom.seatsMatrixGrid.appendChild(cell);
+  }
+}
+
+async function fetchDashboardRemote() {
+  if (!state.gasApiUrl) {
+    // 預設模擬展示資料
+    renderTopErrors([
+      { id: 22, count: 18, prompt: "木本植物莖的主幹被環狀剝除..." },
+      { id: 25, count: 15, prompt: "對心臟的描述，下列何者正確..." },
+      { id: 38, count: 14, prompt: "微血管與組織物質交換配對..." },
+      { id: 23, count: 12, prompt: "年輪早材與晚材特徵比較..." },
+      { id: 11, count: 9, prompt: "樹的環紋深淺不一..." }
+    ]);
+    return;
+  }
+
+  try {
+    const res = await fetch(`${state.gasApiUrl}?classCode=${state.userClass}`);
+    const data = await res.json();
+    if (data.status === "success") {
+      const submittedSeats = new Set(data.submittedSeats || []);
+      renderSeatsGrid(submittedSeats);
+      renderTopErrors(data.topErrors || []);
+    }
+  } catch (err) {
+    console.warn("無法取得遠端儀表板數據，採用本地緩存", err);
+  }
+}
+
+function renderTopErrors(errors) {
+  dom.topErrorsList.innerHTML = "";
+  if (!errors || errors.length === 0) {
+    dom.topErrorsList.innerHTML = '<div class="empty-hint">目前尚無大量錯題統計。</div>';
+    return;
+  }
+  errors.forEach(err => {
+    const row = document.createElement("div");
+    row.className = "top-error-item";
+    row.innerHTML = `
+      <span class="error-title-snippet">第 ${err.id} 題：${err.prompt}</span>
+      <span class="error-count-pill">${err.count} 人答錯</span>
+    `;
+    dom.topErrorsList.appendChild(row);
+  });
+}
+
+// 本地儲存與恢復機制
+function saveLocalState() {
+  const data = {
+    classCode: state.userClass,
+    seatNumber: state.seatNumber,
+    rawScore: state.rawScore,
+    hp: state.hp,
+    flaggedErrors: Array.from(state.flaggedErrors),
+    answeredMap: Array.from(state.answeredMap.entries())
+  };
+  localStorage.setItem("bio_exam_state", JSON.stringify(data));
+}
+
+function loadCachedState() {
+  const cached = localStorage.getItem("bio_exam_state");
+  if (!cached) return;
+  try {
+    const parsed = JSON.parse(cached);
+    state.userClass = parsed.classCode || "701";
+    state.seatNumber = parsed.seatNumber || "";
+    state.rawScore = parsed.rawScore || 0;
+    state.hp = parsed.hp || 100;
+    state.flaggedErrors = new Set(parsed.flaggedErrors || []);
+    state.answeredMap = new Map(parsed.answeredMap || []);
+
+    if (state.seatNumber) {
+      dom.displayMeta.textContent = `班級：${state.userClass} | 座號：${state.seatNumber}號 | 原始得分：${state.rawScore}分`;
+      dom.loginModal.classList.remove("active");
+      buildNavGrid();
+      loadQuestion(0);
+      updateHpDisplay();
+    }
+  } catch (e) {
+    console.error("快取復原解析失敗", e);
+  }
+}
