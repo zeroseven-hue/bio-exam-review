@@ -46,6 +46,11 @@ body {
     -webkit-tap-highlight-color: transparent;
 }
 
+/* 全域通用隱藏類別（確保登入卡/訂正卡/冷卻條/篇章框/題號盤正常切換顯示與隱藏） */
+.hidden {
+    display: none !important;
+}
+
 /* 頂部導覽列 */
 .navbar {
     background-color: var(--primary-blue);
