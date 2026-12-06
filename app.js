@@ -77,9 +77,12 @@ window.addEventListener('DOMContentLoaded', () => {
     loadTeacherSettingsUI();
     initDashboardMatrix();
 
-    // 若 QR 附帶 ?reset=1（平板車換班），確保登入表單全清空
-    if (urlParams.get('reset') === '1') {
-        finishAndReset();
+    // 跑班平板車防護：① ?reset=1 秒清 ② 40 分鐘超時自動清空 ③ 若殘留上一生紀錄則跳出身分覆核門禁
+    if (urlParams.get('reset') === '1' || urlParams.get('fresh') === '1') {
+        clearTabletStudentSession();
+        finishAndReset(false);
+    } else {
+        checkTabletSessionGuardrail();
     }
 
     const dashView = document.getElementById('view-dashboard');
@@ -353,6 +356,9 @@ function proceedToCorrection() {
     currentStudent.name = document.getElementById('input-name').value.trim();
     currentStudent.className = document.getElementById('select-class').value;
     currentStudent.seat = document.getElementById('select-seat').value;
+
+    // 記錄本台平板目前學生暫存（搭配 40 分鐘超時與點亮換人防呆門禁，退出時會徹底清除）
+    saveTabletStudentSession();
 
     // 預先從雲端快取本班教師公告之組距與班平均（結算單秒速顯示）
     prefetchStudentClassStats(currentStudent.examId, currentStudent.className);
@@ -744,31 +750,149 @@ function onPaperCheckChange() {
     const finishBtn = document.getElementById('btn-final-finish');
     if (isChecked) {
         finishBtn.disabled = false;
-        finishBtn.textContent = '確認無誤，完成退出並將平板歸位 🚀';
+        finishBtn.textContent = '✅ 確認無誤，清除個人資料並退出歸位平板 🚀';
     } else {
         finishBtn.disabled = true;
-        finishBtn.textContent = '請先勾選上方「我保證已訂正考卷」方可退出';
+        finishBtn.textContent = '請先勾選上方「我保證已抄寫並訂正考卷」方可清除資料並退出';
     }
 }
 
-// 14. 完成並歸位登出
-function finishAndReset() {
-    document.getElementById('modal-summary').classList.add('hidden');
-    document.getElementById('card-correct').classList.add('hidden');
-    document.getElementById('card-login').classList.remove('hidden');
+// 14. 完成並歸位登出（徹底清除平板上所有學生個人資訊、下拉選單與暫存紀錄，留給下一位同學全新空白畫面）
+function finishAndReset(showCleanNotice = false) {
+    clearInterval(readCooldownTimer);
+    secondsRemaining = 0;
 
-    document.getElementById('input-name').value = '';
-    document.getElementById('input-score').value = '';
+    // 關閉所有學生端彈窗與訂正卡，回到乾淨登入頁
+    document.getElementById('modal-summary')?.classList.add('hidden');
+    document.getElementById('modal-queue')?.classList.add('hidden');
+    document.getElementById('modal-confirm-start')?.classList.add('hidden');
+    document.getElementById('modal-tablet-identity')?.classList.add('hidden');
+    document.getElementById('card-correct')?.classList.add('hidden');
+    document.getElementById('card-login')?.classList.remove('hidden');
+
+    // 徹底重置所有輸入欄位與下拉選單（不留上一位學生的班級、座號、姓名或分數）
+    const classSel = document.getElementById('select-class');
+    const seatSel = document.getElementById('select-seat');
+    if (classSel) classSel.value = '701';
+    if (seatSel) seatSel.value = '01';
+
+    const nameEl = document.getElementById('input-name');
+    const scoreEl = document.getElementById('input-score');
+    if (nameEl) nameEl.value = '';
+    if (scoreEl) scoreEl.value = '';
+
+    const checkConfirm = document.getElementById('check-confirm-paper');
+    if (checkConfirm) checkConfirm.checked = false;
+    const checkSingle = document.getElementById('check-single-paper');
+    if (checkSingle) checkSingle.checked = false;
+
     const hintText = document.getElementById('score-calc-hint');
     if (hintText) {
-        hintText.textContent = '請輸入成績以計算應錯題數';
+        hintText.textContent = '請輸入成績以自動計算應選錯題數';
         hintText.style.color = '';
     }
-    document.getElementById('bubble-section').classList.add('hidden');
-    document.getElementById('btn-start-correct').disabled = true;
+    const diffHint = document.getElementById('wrong-diff-hint');
+    if (diffHint) {
+        diffHint.className = 'wrong-diff-hint';
+        diffHint.textContent = '請依上方應選題數點選您的錯題題號';
+    }
+
+    document.getElementById('bubble-section')?.classList.add('hidden');
+    const startBtn = document.getElementById('btn-start-correct');
+    if (startBtn) startBtn.disabled = true;
+
+    // 清空記憶體內所有個人狀態
+    currentStudent.className = '701';
+    currentStudent.seat = '01';
+    currentStudent.name = '';
+    currentStudent.score = 0;
+    currentStudent.expectedWrongCount = 0;
     currentStudent.wrongQuestionIds = [];
+    correctedStatusMap = {};
+    activeWrongIndex = 0;
+
+    // 徹底刪除本機暫存之學生身分與時間戳
+    clearTabletStudentSession();
+
     renderPaletteGrid();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (showCleanNotice) {
+        alert('✅ 已徹底清除您的姓名、座號、成績與訂正畫面！\n\n現在請關閉平板螢幕，並依座號放回充電車插槽歸位，下一位同學打開就是全新的空白頁面喔！');
+    }
 }
+
+// ==========================================================================
+// 14.5 跑班平板車四重防護（40 分鐘超時自動清空 ＋ 點亮螢幕換人防呆門禁）
+// ==========================================================================
+const TABLET_SESSION_KEY = 'EXAM_REVIEW_STUDENT_SESSION';
+const TABLET_TS_KEY = 'EXAM_REVIEW_STUDENT_TS';
+const TABLET_TIMEOUT_MINUTES = 40;
+
+function saveTabletStudentSession() {
+    try {
+        const info = {
+            className: currentStudent.className,
+            seat: currentStudent.seat,
+            name: currentStudent.name
+        };
+        localStorage.setItem(TABLET_SESSION_KEY, JSON.stringify(info));
+        localStorage.setItem(TABLET_TS_KEY, String(Date.now()));
+    } catch (e) {}
+}
+
+function clearTabletStudentSession() {
+    try {
+        localStorage.removeItem(TABLET_SESSION_KEY);
+        localStorage.removeItem(TABLET_TS_KEY);
+    } catch (e) {}
+}
+
+function checkTabletSessionGuardrail() {
+    if (!isStudentOnlyMode) return;
+    try {
+        const rawInfo = localStorage.getItem(TABLET_SESSION_KEY);
+        const rawTs = localStorage.getItem(TABLET_TS_KEY);
+        if (!rawInfo || !rawTs) return;
+
+        const elapsedMin = (Date.now() - parseInt(rawTs, 10)) / (1000 * 60);
+        // 超過 40 分鐘（換班推車）：靜默自動清空，完全不留上一班紀錄
+        if (isNaN(elapsedMin) || elapsedMin > TABLET_TIMEOUT_MINUTES) {
+            clearTabletStudentSession();
+            finishAndReset(false);
+            return;
+        }
+
+        // 40 分鐘內且有上一生殘留（上一位忘記按退出直接關螢幕）：跳出換人防呆門禁
+        const prev = JSON.parse(rawInfo);
+        if (prev && prev.name) {
+            const tagEl = document.getElementById('tablet-prev-student-tag');
+            if (tagEl) {
+                tagEl.textContent = `${prev.className || ''} 班 ${prev.seat || ''} 號 ${prev.name}`;
+            }
+            document.getElementById('modal-tablet-identity')?.classList.remove('hidden');
+        }
+    } catch (e) {
+        clearTabletStudentSession();
+    }
+}
+
+function confirmNewTabletStudent() {
+    finishAndReset(false);
+}
+
+function confirmSameTabletStudent() {
+    // 續用時刷新時間戳並關閉門禁
+    try { localStorage.setItem(TABLET_TS_KEY, String(Date.now())); } catch (e) {}
+    document.getElementById('modal-tablet-identity')?.classList.add('hidden');
+}
+
+// 學生重新點亮平板螢幕或切回分頁時，自動檢查是否超過 40 分鐘或換人
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && isStudentOnlyMode) {
+        checkTabletSessionGuardrail();
+    }
+});
 
 // 15. 主選單視圖切換 (含密碼防呆保護)
 function switchMainView(viewName) {

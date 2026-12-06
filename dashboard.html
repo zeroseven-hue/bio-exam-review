@@ -796,8 +796,32 @@ html.pin-locked body > footer {
             </div>
 
             <div class="modal-action-bar">
-                <button id="btn-final-finish" class="btn-primary full-width" onclick="finishAndReset()" disabled>
-                    請先勾選上方「我保證已訂正考卷」方可退出
+                <button id="btn-final-finish" class="btn-primary full-width" onclick="finishAndReset(true)" disabled>
+                    請先勾選上方「我保證已抄寫並訂正考卷」方可清除資料並退出
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         彈窗 2.5：跑班平板車「換人防呆身分覆核門禁」（防上一位同學忘記按退出）
+         ========================================== -->
+    <div id="modal-tablet-identity" class="modal-overlay hidden" style="z-index:999998;">
+        <div class="modal-card mini-card" style="max-width:440px;">
+            <div style="font-size:3rem; margin-bottom:8px;">🛡️</div>
+            <h2 style="color:#1e3a8a; margin-bottom:8px;">平板換人防呆確認</h2>
+            <p style="font-size:0.92rem; color:#475569; margin-bottom:14px; line-height:1.5;">
+                系統偵測到此平板上一位使用者尚未點擊退出：
+            </p>
+            <div id="tablet-prev-student-tag" style="background:#eff6ff; border:2px solid #60a5fa; border-radius:12px; padding:12px; font-size:1.15rem; font-weight:800; color:#1e3a8a; margin-bottom:18px;">
+                701 班 05 號 王小明
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                <button type="button" class="btn-primary full-width" style="background:#059669;" onclick="confirmNewTabletStudent()">
+                    🔄 我是新同學！一鍵清空上一位資料重新開始
+                </button>
+                <button type="button" class="btn-secondary full-width" onclick="confirmSameTabletStudent()">
+                    🙋‍♂️ 我就是該生本人，繼續使用
                 </button>
             </div>
         </div>
@@ -858,8 +882,8 @@ html.pin-locked body > footer {
     </div>
 
     <!-- 載入題庫與邏輯程式 -->
-    <script src="exam_data/presets.js?v=20261206f"></script>
-    <script src="app.js?v=20261206f"></script>
+    <script src="exam_data/presets.js?v=20261206g"></script>
+    <script src="app.js?v=20261206g"></script>
 
 <!-- 版權與研發宣告頁尾 -->
 <footer class="platform-copyright-footer" style="margin-top: 50px; padding: 26px 16px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.88rem; border-top: 1px dashed rgba(100, 116, 139, 0.25); line-height: 1.8;">
