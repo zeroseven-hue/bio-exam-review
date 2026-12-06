@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>七年級生物段考錯題診斷與訂正系統</title>
-    <link rel="stylesheet" href="style.css?v=20261206d">
+    <link rel="stylesheet" href="style.css?v=20261206e">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style id="pinGatekeeperStyle">
@@ -204,80 +204,93 @@ html.pin-locked body > footer {
             <!-- 登入與登記卡片 -->
             <div id="card-login" class="card login-card">
                 <div class="card-header">
-                    <h2>📋 請輸入登入資訊與段考成績</h2>
-                    <p class="subtitle">依據紙本考卷填寫，系統將自動比對錯題數並產生專屬訂正清單</p>
+                    <h2>📋 段考錯題自主訂正登入</h2>
+                    <p class="subtitle">請依序完成下方兩個步驟，對照紙本考卷開始專屬錯題訂正</p>
                 </div>
 
-                <div class="form-grid">
-                    <div class="form-group">
-                        <label for="select-exam">學年與考次：</label>
-                        <select id="select-exam" onchange="onExamChange()">
-                            <option value="11501_2">11501_七上第二次定期評量 (40題/2.5分)</option>
-                            <option value="11501_1">11501_七上第一次定期評量 (45題/100分)</option>
-                            <option value="11501_3">11501_七上第三次定期評量 (預設40題)</option>
-                            <option value="custom">自訂外部題庫 JSON...</option>
-                        </select>
-                        <div id="student-exam-locked-display" class="exam-locked-pill" style="display:none;">
-                            <span class="lock-badge">🔒 老師指定</span>
-                            <span id="student-exam-locked-text">11501_七上第二次定期評量 (40題/2.5分)</span>
+                <!-- 頂部獨立唯讀單元鎖定橫幅（由老師於「教師設定」或「投影 QR」指定，學生無須下拉） -->
+                <div class="unit-dispatch-banner">
+                    <div class="unit-dispatch-left">
+                        <span class="unit-dispatch-label">📌 本次訂正單元：</span>
+                        <span id="student-exam-locked-text" class="unit-dispatch-name">11501_七上第二次定期評量 (40題/2.5分)</span>
+                    </div>
+                    <span class="unit-lock-chip">🔒 老師指定單元</span>
+                </div>
+
+                <!-- 步驟 1：學生基本資料（班級、座號、真實姓名） -->
+                <div class="stage-block">
+                    <div class="stage-header">
+                        <span class="stage-badge">步驟 1</span>
+                        <span>請填寫您的個人基本資料</span>
+                    </div>
+                    <div class="stage-grid-3">
+                        <div class="form-group">
+                            <label for="select-class">班級：</label>
+                            <select id="select-class">
+                                <option value="701">701 班</option>
+                                <option value="702">702 班</option>
+                                <option value="703">703 班</option>
+                                <option value="704">704 班</option>
+                                <option value="705">705 班</option>
+                                <option value="706">706 班</option>
+                                <option value="707">707 班</option>
+                                <option value="708">708 班</option>
+                                <option value="709">709 班</option>
+                                <option value="710">710 班</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="select-seat">座號：</label>
+                            <select id="select-seat">
+                                <!-- 01 ~ 35 動態生成 -->
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="input-name">真實姓名：</label>
+                            <input type="text" id="input-name" placeholder="請輸入真實姓名" maxlength="10" autocomplete="off">
                         </div>
                     </div>
-
-                    <div class="form-group">
-                        <label for="select-class">班級：</label>
-                        <select id="select-class">
-                            <option value="701">701 班</option>
-                            <option value="702">702 班</option>
-                            <option value="703">703 班</option>
-                            <option value="704">704 班</option>
-                            <option value="705">705 班</option>
-                            <option value="706">706 班</option>
-                            <option value="707">707 班</option>
-                            <option value="708">708 班</option>
-                            <option value="709">709 班</option>
-                            <option value="710">710 班</option>
-                        </select>
+                    <div class="name-warning-note">
+                        ⚠️ 請務必填寫「真實姓名」並核對正確座號！嚴禁填寫綽號、亂填或冒用他人身分，填寫錯誤將扣平時成績！
                     </div>
+                </div>
 
-                    <div class="form-group">
-                        <label for="select-seat">座號：</label>
-                        <select id="select-seat">
-                            <!-- 01 ~ 35 動態生成 -->
-                        </select>
+                <!-- 步驟 2：紙本成績與錯題標記 -->
+                <div class="stage-block">
+                    <div class="stage-header">
+                        <span class="stage-badge">步驟 2</span>
+                        <span>對照紙本考卷，輸入成績並圈選錯題</span>
                     </div>
-
-                    <div class="form-group">
-                        <label for="input-name">姓名：</label>
-                        <input type="text" id="input-name" placeholder="請輸入姓名" maxlength="10">
-                    </div>
-
                     <div class="form-group full-width">
                         <label for="input-score">紙本考卷原始成績（0 ~ 100 分）：</label>
                         <div class="score-input-wrap">
                             <input type="number" id="input-score" placeholder="例如：85" min="0" max="100" step="0.5" oninput="onScoreInput()">
                             <span class="unit">分</span>
                         </div>
-                        <p id="score-calc-hint" class="hint-text">請輸入成績以計算應錯題數</p>
+                        <p id="score-calc-hint" class="hint-text">請輸入成績以自動計算應選錯題數</p>
                     </div>
-                </div>
 
-                <!-- 題號標記圓圈區 -->
-                <div id="bubble-section" class="bubble-section hidden">
-                    <div class="bubble-title-bar">
-                        <h3>🔴 請依紙本考卷點選您的【錯題】（點選後變紅色）：</h3>
-                        <div class="bubble-stats">
-                            應選錯題：<span id="target-wrong-count" class="badge badge-warn">0</span> 題 ｜ 
-                            目前已圈選：<span id="current-wrong-count" class="badge badge-info">0</span> 題
+                    <!-- 題號標記圓圈區 -->
+                    <div id="bubble-section" class="bubble-section hidden" style="margin-top:14px;">
+                        <div class="bubble-title-bar">
+                            <h3>🔴 請依紙本考卷點選您的【錯題】（點選後變紅色）：</h3>
+                            <div class="bubble-stats">
+                                應選錯題：<span id="target-wrong-count" class="badge badge-warn">0</span> 題 ｜ 
+                                目前已圈選：<span id="current-wrong-count" class="badge badge-info">0</span> 題
+                            </div>
                         </div>
-                    </div>
-                    <div id="palette-grid" class="palette-grid">
-                        <!-- 動態生成 1~N 題號小圓圈 -->
+                        <div id="palette-grid" class="palette-grid">
+                            <!-- 動態生成 1~N 題號小圓圈 -->
+                        </div>
+                        <div id="wrong-diff-hint" class="wrong-diff-hint">請依上方應選題數點選您的錯題題號</div>
                     </div>
                 </div>
 
                 <div class="card-footer">
-                    <button id="btn-start-correct" class="btn-primary" onclick="startCorrectionMode()" disabled>
-                        開始進行錯題訂正 🚀
+                    <button id="btn-start-correct" class="btn-primary" onclick="openConfirmStartModal()" disabled>
+                        核對資料並開始錯題訂正 🚀
                     </button>
                 </div>
             </div>
@@ -292,6 +305,7 @@ html.pin-locked body > footer {
                         <span id="tag-student">701班 05號 王小明</span>
                         <span class="divider">|</span>
                         <span>成績：<strong id="tag-score">85</strong> 分</span>
+                        <button type="button" class="btn-reset-student" onclick="resetForNextStudent()" title="換下一位同學重新登入">🔄 換同學登入</button>
                     </div>
                     <div class="correct-progress">
                         錯題進度：<span id="correct-progress-text">1 / 6</span>
@@ -300,7 +314,7 @@ html.pin-locked body > footer {
 
                 <!-- 題號小圓圈導航列 -->
                 <div class="circle-nav-wrapper">
-                    <div class="circle-nav-title">題號導航盤（點選快速切換）：</div>
+                    <div class="circle-nav-title">題號導航盤（點選快速切換，已訂正過的題目不重複倒數）：</div>
                     <div id="correct-circle-nav" class="circle-nav-grid">
                         <!-- 只有錯題才會呈現紅/綠狀態 -->
                     </div>
@@ -308,7 +322,7 @@ html.pin-locked body > footer {
 
                 <!-- 閱讀防秒退計時器提示 -->
                 <div id="cooldown-banner" class="cooldown-banner hidden">
-                    ⏱️ 觀念研讀中：請先認真閱讀選項解析與觀念 <strong id="cooldown-sec">10</strong> 秒，理解後再進行訂正作答喔！
+                    ⏱️ 觀念研讀中：請先認真閱讀選項解析並抄寫紙本筆記 <strong id="cooldown-sec">10</strong> 秒，理解後再點選正確答案喔！
                 </div>
 
                 <!-- 閱讀題組文章引文區 (若有才顯示) -->
@@ -340,16 +354,20 @@ html.pin-locked body > footer {
                     </div>
                     <!-- 核心主句高亮卡片 -->
                     <div class="core-sentence-box">
-                        <div class="core-title">📌 紙本考卷訂正筆記（核心主句）：</div>
+                        <div class="core-title">📌 請將以下「核心主句」確實抄寫至您的紙本考卷上：</div>
                         <div id="core-sentence-text" class="core-text"></div>
                     </div>
                 </div>
 
-                <!-- 訂正輸入與確認按鈕區 -->
+                <!-- 紙本優先單題確認區（免平板打字，專注紙本訂正） -->
                 <div class="correct-action-footer">
-                    <div class="input-core-wrap">
-                        <label for="input-user-core">✏️ 請將上方核心主句寫入紙本考卷，並在下方鍵入重點（至少 4 個字）：</label>
-                        <input type="text" id="input-user-core" placeholder="請將上方筆記精華的主句重點鍵入此處...">
+                    <div id="paper-check-card" class="paper-check-card">
+                        <label class="paper-check-label">
+                            <input type="checkbox" id="check-single-paper" onchange="onSinglePaperCheckChange()">
+                            <span>
+                                ✍️ <strong>我已完成紙本訂正：</strong>我已詳閱上方選項解析、點選正確答案，並已將「核心主句」確實抄寫在紙本考卷上。
+                            </span>
+                        </label>
                     </div>
                     <div class="btn-row">
                         <button id="btn-confirm-single-correct" class="btn-success" onclick="confirmCurrentQuestion()">
@@ -369,7 +387,7 @@ html.pin-locked body > footer {
                     <h2>📊 全班段考檢討與訂正即時戰情儀表板</h2>
                     <div class="dash-summary-row">
                         <div class="summary-pill">
-                            <span class="label">考次：</span>
+                            <span class="label">單元：</span>
                             <select id="dash-exam-select" onchange="onDashboardFilterChange()" style="border:1px solid #cbd5e1; border-radius:6px; padding:2px 6px; font-weight:700; color:#1e3a8a; background:#fff;">
                                 <option value="11501_2">11501_二段</option>
                                 <option value="11501_1">11501_一段</option>
@@ -390,7 +408,8 @@ html.pin-locked body > footer {
                                 <option value="709">709 班</option>
                                 <option value="710">710 班</option>
                             </select>
-                            <button type="button" onclick="refreshDashboardData()" title="重新從雲端載入最新紀錄" style="margin-left:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:2px 8px; border-radius:6px; font-size:0.78rem; font-weight:700; cursor:pointer;">🔄 重新整理</button>
+                            <button type="button" onclick="refreshDashboardData()" title="重新從雲端載入最新紀錄" style="margin-left:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:2px 8px; border-radius:6px; font-size:0.78rem; font-weight:700; cursor:pointer;">🔄 更新</button>
+                            <span id="dash-auto-poll-badge" style="margin-left:4px; font-size:0.74rem; color:#059669; font-weight:700;">⏱️15s自動</span>
                         </div>
                         <div class="summary-pill">
                             <span class="label">繳交進度：</span>
@@ -409,9 +428,10 @@ html.pin-locked body > footer {
                                 💾 同步至試算表
                             </button>
                         </div>
-                        <div class="summary-pill">
-                            <span class="label">全班目前平均：</span>
+                        <div class="summary-pill" style="display:flex; align-items:center; gap:6px;">
+                            <span class="label">全班平均：</span>
                             <span id="dash-avg-score" class="val highlight">0 分</span>
+                            <button id="btn-toggle-avg" type="button" onclick="toggleClassAvgPrivacy()" title="一鍵隱藏或顯示全班平均（防投影曝光）" style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:6px; padding:1px 6px; font-size:0.78rem; cursor:pointer;">🙈</button>
                         </div>
                     </div>
 
@@ -471,12 +491,31 @@ html.pin-locked body > footer {
              ========================================== -->
         <section id="view-settings" class="view-section">
             <div class="card settings-card">
-                <h2>⚙️ 教師系統參數與考卷配分設定</h2>
-                <p class="subtitle">可自由定義總題數（例如：40、42、44、45 題）與配分模式，系統將自動比對錯題防呆</p>
+                <h2>⚙️ 教師派卷控台與系統參數設定</h2>
+                <p class="subtitle">先選定本次要派發給學生的「單元」，即可一鍵投影派卷 QR Code（學生掃碼後該單元將自動鎖定）</p>
 
-                <!-- 配分與題數設定專區 -->
+                <!-- 1. 教師指定派發單元專區 -->
+                <div class="settings-box" style="background:#eff6ff; border-color:#93c5fd;">
+                    <h3 class="box-sub-title" style="color:#1e3a8a;">📌 步驟 A：指定本次派發單元（鎖定派卷）</h3>
+                    <div class="form-grid">
+                        <div class="form-group full-width">
+                            <label for="cfg-dispatch-exam">本次學生要訂正的單元：</label>
+                            <select id="cfg-dispatch-exam" onchange="onTeacherUnitSelectChange()">
+                                <option value="11501_2">11501_七上第二次定期評量 (40題/2.5分)</option>
+                                <option value="11501_1">11501_七上第一次定期評量 (45題/100分)</option>
+                                <option value="11501_3">11501_七上第三次定期評量 (預設40題)</option>
+                            </select>
+                            <p class="hint-text">選好單元後，點下方按鈕投影 QR Code 給學生掃描，學生畫面將鎖定該單元不可下拉更改。</p>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-success" style="margin-top:10px; width:100%;" onclick="openQrModal()">
+                        📱 立即投影本單元派卷 QR Code 給學生掃描
+                    </button>
+                </div>
+
+                <!-- 2. 配分與題數設定專區 -->
                 <div class="settings-box">
-                    <h3 class="box-sub-title">📝 考卷題數與配分模式設定</h3>
+                    <h3 class="box-sub-title">📝 單元題數與配分模式設定</h3>
                     <div class="form-grid">
                         <div class="form-group">
                             <label for="cfg-total-questions">考卷總題數：</label>
@@ -547,6 +586,47 @@ html.pin-locked body > footer {
     </main>
 
     <!-- ==========================================
+         彈窗 0：進入訂正前「身分與成績二次確認防呆彈窗」
+         ========================================== -->
+    <div id="modal-confirm-start" class="modal-overlay hidden">
+        <div class="modal-card inspect-card">
+            <div class="summary-top">
+                <span class="success-icon">⚠️</span>
+                <h2>請再次核對您的個人資料與成績！</h2>
+                <p class="summary-sub">請確認沒有選錯座號或輸入別人的成績，確認無誤再進入訂正</p>
+            </div>
+
+            <div class="confirm-info-table">
+                <div class="confirm-info-row">
+                    <span class="c-k">📌 訂正單元</span>
+                    <span id="confirm-unit-text" class="c-v">11501_七上第二次定期評量</span>
+                </div>
+                <div class="confirm-info-row">
+                    <span class="c-k">🧑‍🎓 班級／座號／真實姓名</span>
+                    <span id="confirm-identity-text" class="c-v text-primary">701 班 05 號 王小明</span>
+                </div>
+                <div class="confirm-info-row">
+                    <span class="c-k">📝 紙本考卷原始成績</span>
+                    <span id="confirm-score-text" class="c-v text-info">85 分</span>
+                </div>
+                <div class="confirm-info-row">
+                    <span class="c-k">🔴 圈選錯題題號</span>
+                    <span id="confirm-wrongs-text" class="c-v" style="color:#dc2626;">第 1, 2 題（共 2 題）</span>
+                </div>
+            </div>
+
+            <div class="name-warning-note" style="margin-bottom:18px;">
+                🚨 提醒：請確認以上皆為您本人之真實姓名與紙本考卷成績！若輸入錯誤、填寫綽號或冒用他人身分，將依課堂規定扣平時成績！
+            </div>
+
+            <div style="display:flex; gap:12px;">
+                <button type="button" class="btn-secondary" style="flex:1;" onclick="closeConfirmStartModal()">⬅️ 返回修改資料</button>
+                <button type="button" class="btn-success" style="flex:1.4;" onclick="proceedToCorrection()">✅ 資料正確，開始訂正！</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
          彈窗 1：排隊交卷提示（避免同時繳交網路衝突）
          ========================================== -->
     <div id="modal-queue" class="modal-overlay hidden">
@@ -565,24 +645,24 @@ html.pin-locked body > footer {
             <div class="summary-top">
                 <span class="success-icon">🎉</span>
                 <h2>段考錯題訂正完成！</h2>
-                <p class="summary-sub">已完成線上訂正診斷，請務必完成以下紙本手續</p>
+                <p class="summary-sub">已完成線上訂正診斷，請務必完成以下紙本核對與歸位手續</p>
             </div>
 
-            <!-- 分數與班級平均對照 -->
+            <!-- 個人完成摘要（不顯示無效預設班平均） -->
             <div class="score-compare-card">
                 <div class="compare-col">
-                    <div class="c-label">您的段考分數</div>
+                    <div class="c-label">您的原始分數</div>
                     <div id="modal-my-score" class="c-val text-primary">85 分</div>
                 </div>
                 <div class="compare-divider"></div>
                 <div class="compare-col">
-                    <div class="c-label">目前全班平均</div>
-                    <div id="modal-class-avg" class="c-val text-info">78.5 分</div>
+                    <div class="c-label">訂正完成題數</div>
+                    <div id="modal-corrected-count" class="c-val text-success">6 題</div>
                 </div>
                 <div class="compare-divider"></div>
                 <div class="compare-col">
-                    <div class="c-label">訂正題數</div>
-                    <div id="modal-corrected-count" class="c-val text-success">6 題</div>
+                    <div class="c-label">雲端登錄狀態</div>
+                    <div id="modal-cloud-status" class="c-val text-info">✅ 已登錄</div>
                 </div>
             </div>
 
@@ -640,9 +720,9 @@ html.pin-locked body > footer {
     <div id="modal-qr" class="modal-overlay hidden">
         <div class="modal-card mini-card qr-card">
             <h2>📱 學生掃描 QR Code 進入訂正</h2>
-            <p class="subtitle">老師先指定本次段考，學生掃碼後將自動鎖定該考次不可更改</p>
+            <p class="subtitle">老師先指定本次單元，學生掃碼後將自動鎖定該單元不可更改</p>
             <div style="margin:12px 0 14px; text-align:left; background:#eff6ff; border:1.5px solid #93c5fd; border-radius:12px; padding:10px 12px;">
-                <label for="qr-dispatch-exam" style="display:block; font-size:0.84rem; font-weight:700; color:#1e3a8a; margin-bottom:6px;">📌 老師指定派發之學年與考次：</label>
+                <label for="qr-dispatch-exam" style="display:block; font-size:0.84rem; font-weight:700; color:#1e3a8a; margin-bottom:6px;">📌 老師指定派發之單元：</label>
                 <select id="qr-dispatch-exam" onchange="updateQrModalExam()" style="width:100%; padding:8px 10px; border:1.5px solid #3b82f6; border-radius:8px; font-weight:700; color:#1e3a8a; background:#fff; font-size:0.92rem;">
                     <option value="11501_2">11501_七上第二次定期評量 (40題/2.5分)</option>
                     <option value="11501_1">11501_七上第一次定期評量 (45題/100分)</option>
@@ -661,14 +741,15 @@ html.pin-locked body > footer {
     </div>
 
     <!-- ==========================================
-         彈窗 4：老師查核學生紙本訂正與主句明細彈窗
+         彈窗 4：老師查核學生紙本訂正與主句明細彈窗（依個資與成績保密規範，不公開顯示個人成績）
          ========================================== -->
     <div id="modal-inspect" class="modal-overlay hidden">
         <div class="modal-card inspect-card">
             <div class="summary-top">
                 <span class="success-icon">🔍</span>
                 <h2 id="inspect-title">701 班 05 號 學生訂正查核</h2>
-                <p id="inspect-subtitle" class="summary-sub">段考成績：85 分 ｜ 錯題數：6 題 ｜ 狀態：已完成訂正</p>
+                <p id="inspect-subtitle" class="summary-sub">錯題數：6 題 ｜ 狀態：已完成訂正</p>
+                <span class="privacy-shield-note">🔒 依成績保密規範，投影查核視窗不顯示個人成績</span>
             </div>
 
             <div class="inspect-content-box">
@@ -688,8 +769,8 @@ html.pin-locked body > footer {
     </div>
 
     <!-- 載入題庫與邏輯程式 -->
-    <script src="exam_data/presets.js?v=20261206c"></script>
-    <script src="app.js?v=20261206d"></script>
+    <script src="exam_data/presets.js?v=20261206e"></script>
+    <script src="app.js?v=20261206e"></script>
 
 <!-- 版權與研發宣告頁尾 -->
 <footer class="platform-copyright-footer" style="margin-top: 50px; padding: 26px 16px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.88rem; border-top: 1px dashed rgba(100, 116, 139, 0.25); line-height: 1.8;">

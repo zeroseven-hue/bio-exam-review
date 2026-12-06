@@ -38,7 +38,8 @@ function onOpen() {
 
 /**
  * 接收前端寫入請求：
- * - submitRecord：學生提交訂正紀錄
+ * - startCorrection：學生核對資料進入訂正時回報（讓儀表板即時亮起「🔴 訂正中」紅燈）
+ * - submitRecord：學生完成訂正提交紀錄（轉為「🟢 已完成訂正」綠燈）
  * - syncInspected：教師一鍵同步紙本查核打勾 (👁️) 與今日請假座號至雲端
  */
 function doPost(e) {
@@ -49,6 +50,64 @@ function doPost(e) {
 
     var contents = JSON.parse(e.postData.contents);
     var action = contents.action;
+
+    // ----------------------------------------------------------
+    // A0. 學生開始訂正（即時亮起「訂正中」紅燈，不覆蓋已完成狀態）
+    // ----------------------------------------------------------
+    if (action === "startCorrection") {
+      var startExamId = String(contents.examId || "11501_2").trim();
+      var startClass = String(contents.className || "701").trim();
+      var startSheetName = startExamId + "_" + startClass + "班";
+      var startSheet = getOrCreateExamSheet(startSheetName);
+
+      var startSeat = normalizeSeat(contents.seat);
+      var startName = contents.name || "";
+      var startScore = contents.score !== undefined ? contents.score : 0;
+      var startWrongCount = contents.wrongCount !== undefined ? contents.wrongCount : 0;
+      var startWrongQ = (contents.wrongQuestions || []).join(", ");
+
+      var sData = startSheet.getDataRange().getValues();
+      var sFoundRow = -1;
+      var sExistingStatus = "";
+      var sExistingInspected = "";
+      for (var si = 1; si < sData.length; si++) {
+        if (normalizeSeat(sData[si][1]) === startSeat) {
+          sFoundRow = si + 1;
+          sExistingStatus = String(sData[si][7] || "");
+          sExistingInspected = sData[si].length >= 9 ? String(sData[si][8] || "") : "";
+          break;
+        }
+      }
+
+      // 若該生先前已「已完成訂正」，重進不降級覆蓋為訂正中，保留原紀錄
+      if (sFoundRow > -1 && sExistingStatus.indexOf("已完成") > -1) {
+        return responseJSON({ status: "success", message: "該生已完成訂正，保留原狀態" });
+      }
+
+      var startRowData = [
+        new Date(),
+        "'" + startSeat,
+        startName,
+        startScore,
+        startWrongCount,
+        "'" + startWrongQ,
+        "（學生正在逐題研讀與紙本訂正中...）",
+        "訂正中",
+        sExistingInspected
+      ];
+
+      if (sFoundRow > -1) {
+        startSheet.getRange(sFoundRow, 1, 1, startRowData.length).setValues([startRowData]);
+      } else {
+        startSheet.appendRow(startRowData);
+      }
+
+      if (startSheet.getLastRow() > 2) {
+        startSheet.getRange(2, 1, startSheet.getLastRow() - 1, HEADERS.length).sort(2);
+      }
+      formatExamSheet(startSheet);
+      return responseJSON({ status: "success", message: "已標記訂正中" });
+    }
 
     // ----------------------------------------------------------
     // A. 學生送出錯題訂正紀錄
@@ -64,9 +123,16 @@ function doPost(e) {
       var score = contents.score !== undefined ? contents.score : 0;
       var wrongCount = contents.wrongCount !== undefined ? contents.wrongCount : 0;
       var wrongQuestions = (contents.wrongQuestions || []).join(", ");
-      var cores = (contents.correctedCores || []).map(function(c) {
-        return "[第" + c.id + "題] " + c.core;
-      }).join("；\n");
+      var cores = "";
+      if (wrongCount === 0) {
+        cores = "🎉 本次單元滿分全對，無錯題";
+      } else if (Array.isArray(contents.correctedCores) && contents.correctedCores.length > 0) {
+        cores = contents.correctedCores.map(function(c) {
+          return "[第" + c.id + "題] " + (c.core || "已完成紙本抄寫訂正");
+        }).join("；\n");
+      } else {
+        cores = "已完成紙本抄寫訂正（共 " + wrongCount + " 題）";
+      }
 
       // 檢查是否已有該座號資料（就地更新防洗板，並保留原本第 9 欄查核狀態）
       var data = sheet.getDataRange().getValues();
@@ -196,6 +262,9 @@ function doGet(e) {
     var data = sheet.getDataRange().getValues();
     var rows = data.slice(1);
     var totalScore = 0;
+    var scoredCount = 0;
+    var completedCount = 0;
+    var correctingCount = 0;
     var records = [];
     var questionErrorMap = {};
     var inspectedSet = {};
@@ -206,8 +275,13 @@ function doGet(e) {
     rows.forEach(function(r) {
       if (!r[1] && !r[2]) return; // 略過空白列
       var seat = normalizeSeat(r[1]);
-      var score = parseFloat(r[3]) || 0;
-      totalScore += score;
+      var score = parseFloat(r[3]);
+      if (!isNaN(score)) {
+        totalScore += score;
+        scoredCount++;
+      } else {
+        score = 0;
+      }
 
       var rawWrongCell = r[5];
       var wListNums = [];
@@ -232,6 +306,11 @@ function doGet(e) {
         questionErrorMap[key] = (questionErrorMap[key] || 0) + 1;
       });
 
+      var statusText = String(r[7] || "已完成訂正");
+      var isDone = statusText.indexOf("已完成") > -1;
+      if (isDone) completedCount++;
+      else correctingCount++;
+
       var col9 = r.length >= 9 ? String(r[8] || "") : "";
       var isInspected = col9.indexOf("已查核") > -1 || !!inspectedSet[seat];
       if (isInspected) inspectedSet[seat] = true;
@@ -243,13 +322,13 @@ function doGet(e) {
         wrongCount: parseInt(r[4], 10) || wListNums.length,
         wrongQuestions: wListNums,
         cores: String(r[6] || ""),
-        status: String(r[7] || "已完成訂正"),
+        status: statusText,
         inspected: isInspected,
-        done: true
+        done: isDone
       });
     });
 
-    var avgScore = records.length > 0 ? Math.round((totalScore / records.length) * 10) / 10 : 0;
+    var avgScore = scoredCount > 0 ? Math.round((totalScore / scoredCount) * 10) / 10 : 0;
 
     var topErrors = Object.keys(questionErrorMap)
       .map(function(k) { return { id: parseInt(k, 10), count: questionErrorMap[k] }; })
@@ -263,7 +342,8 @@ function doGet(e) {
       status: "success",
       examId: examId,
       className: className,
-      completedCount: records.length,
+      completedCount: completedCount,
+      correctingCount: correctingCount,
       avgScore: avgScore,
       records: records,
       topErrors: topErrors,
