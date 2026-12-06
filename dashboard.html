@@ -281,8 +281,28 @@
                     <h2>📊 全班段考檢討與訂正即時戰情儀表板</h2>
                     <div class="dash-summary-row">
                         <div class="summary-pill">
+                            <span class="label">考次：</span>
+                            <select id="dash-exam-select" onchange="onDashboardFilterChange()" style="border:1px solid #cbd5e1; border-radius:6px; padding:2px 6px; font-weight:700; color:#1e3a8a; background:#fff;">
+                                <option value="11501_2">11501_二段</option>
+                                <option value="11501_1">11501_一段</option>
+                                <option value="11501_3">11501_三段</option>
+                            </select>
+                        </div>
+                        <div class="summary-pill">
                             <span class="label">班級：</span>
-                            <span id="dash-class-name" class="val">701 班</span>
+                            <select id="dash-class-select" onchange="onDashboardFilterChange()" style="border:1px solid #cbd5e1; border-radius:6px; padding:2px 8px; font-weight:700; color:#1e3a8a; background:#fff;">
+                                <option value="701">701 班</option>
+                                <option value="702">702 班</option>
+                                <option value="703">703 班</option>
+                                <option value="704">704 班</option>
+                                <option value="705">705 班</option>
+                                <option value="706">706 班</option>
+                                <option value="707">707 班</option>
+                                <option value="708">708 班</option>
+                                <option value="709">709 班</option>
+                                <option value="710">710 班</option>
+                            </select>
+                            <button type="button" onclick="refreshDashboardData()" title="重新從雲端載入最新紀錄" style="margin-left:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:2px 8px; border-radius:6px; font-size:0.78rem; font-weight:700; cursor:pointer;">🔄 重新整理</button>
                         </div>
                         <div class="summary-pill">
                             <span class="label">繳交進度：</span>
@@ -572,8 +592,8 @@
     </div>
 
     <!-- 載入題庫與邏輯程式 -->
-    <script src="exam_data/presets.js?v=20261206"></script>
-    <script src="app.js?v=20261206"></script>
+    <script src="exam_data/presets.js?v=20261206b"></script>
+    <script src="app.js?v=20261206b"></script>
 
 <!-- 🔒 教師安全防護 PIN 密碼解鎖 Modal -->
 <div id="pinLockModal" class="pin-modal-overlay">

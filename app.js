@@ -41,6 +41,8 @@ let absentSeatsSet = new Set(); // 請假座號集合 (儲存格式 '05', '12')
 let inspectedSeatsSet = new Set(); // 老師已肉眼查核紙本之座號集合
 let inspectingSeatVal = null; // 當前查核彈窗正開啟之座號
 let isTeacherUnlocked = false; // 教師設定密碼鎖
+let dashboardRecordsMap = {}; // 雲端取回之該班真實學生作答紀錄 { '01': { seat, name, score, wrongCount, wrongQuestions, cores, status, inspected, done } }
+let lastDashboardCompletedCount = 0;
 
 // 教師自訂題數與配分規格 (可從 localStorage 載入)
 let examConfig = {
@@ -62,14 +64,38 @@ window.addEventListener('DOMContentLoaded', () => {
     applyPermissionMode();
     initSeatDropdown();
     loadExamPreset('11501_2');
+    syncClassSelectors(document.getElementById('select-class')?.value || '701');
     loadAbsentConfig();
     loadInspectedConfig();
     loadTeacherSettingsUI();
     initDashboardMatrix();
+
+    const dashView = document.getElementById('view-dashboard');
     if (isDashboardOnlyMode) {
         switchMainView('dashboard');
+    } else if (dashView && dashView.classList.contains('active') && !isStudentOnlyMode) {
+        // 直接開啟 dashboard.html 時自動拉取雲端最新紀錄
+        refreshDashboardData();
     }
 });
+
+function getActiveClassName() {
+    const dashSel = document.getElementById('dash-class-select');
+    const stuSel = document.getElementById('select-class');
+    return (dashSel && dashSel.value) || (stuSel && stuSel.value) || currentStudent.className || '701';
+}
+
+function getDashboardStoragePrefix() {
+    return `${currentStudent.examId}_${getActiveClassName()}`;
+}
+
+function syncClassSelectors(cls) {
+    currentStudent.className = cls;
+    const stuSel = document.getElementById('select-class');
+    const dashSel = document.getElementById('dash-class-select');
+    if (stuSel && stuSel.value !== cls) stuSel.value = cls;
+    if (dashSel && dashSel.value !== cls) dashSel.value = cls;
+}
 
 // 0. 學生模式權限隔離：隱藏教師設定、全班儀表板、投影按鈕
 function applyPermissionMode() {
@@ -96,6 +122,12 @@ function initSeatDropdown() {
 
 // 2. 載入段考題庫資料
 function loadExamPreset(examKey) {
+    currentStudent.examId = examKey;
+    const stuExamSel = document.getElementById('select-exam');
+    const dashExamSel = document.getElementById('dash-exam-select');
+    if (stuExamSel && stuExamSel.value !== examKey && examKey !== 'custom') stuExamSel.value = examKey;
+    if (dashExamSel && dashExamSel.value !== examKey) dashExamSel.value = examKey;
+
     if (window.EXAM_PRESETS && window.EXAM_PRESETS[examKey]) {
         currentExamData = window.EXAM_PRESETS[examKey];
         if (currentExamData.totalQuestions) examConfig.totalQuestions = currentExamData.totalQuestions;
@@ -586,21 +618,23 @@ function switchMainView(viewName) {
     }
 }
 
-// 16. 請假與全班儀表板管理
+// 16. 請假與全班儀表板管理（按考次＋班級隔離，並支援雲端同步）
 function loadAbsentConfig() {
-    const raw = localStorage.getItem('gas_absent_seats') || '';
+    const prefix = getDashboardStoragePrefix();
+    const raw = localStorage.getItem(`gas_absent_seats_${prefix}`) || '';
     absentSeatsSet.clear();
     raw.split(',').forEach(s => {
         const trimmed = s.trim();
-        if (trimmed) absentSeatsSet.add(String(trimmed).padStart(2, '0'));
+        if (trimmed && !isNaN(trimmed)) absentSeatsSet.add(String(parseInt(trimmed, 10)).padStart(2, '0'));
     });
     const input = document.getElementById('dash-absent-input');
     if (input) input.value = Array.from(absentSeatsSet).sort().join(', ');
 }
 
 function saveAbsentConfig() {
+    const prefix = getDashboardStoragePrefix();
     const arr = Array.from(absentSeatsSet).sort();
-    localStorage.setItem('gas_absent_seats', arr.join(', '));
+    localStorage.setItem(`gas_absent_seats_${prefix}`, arr.join(', '));
     const input = document.getElementById('dash-absent-input');
     if (input) input.value = arr.join(', ');
 }
@@ -611,26 +645,44 @@ function onAbsentInputChange() {
     input.split(',').forEach(s => {
         const trimmed = s.trim();
         if (trimmed && !isNaN(trimmed)) {
-            absentSeatsSet.add(String(trimmed).padStart(2, '0'));
+            absentSeatsSet.add(String(parseInt(trimmed, 10)).padStart(2, '0'));
         }
     });
     saveAbsentConfig();
-    updateDashboardStats();
+    updateDashboardStats(lastDashboardCompletedCount);
+    markInspectionChanged();
 }
 
-// 教師查核紙本狀態管理
+// 教師查核紙本狀態管理（按考次＋班級隔離）
 function loadInspectedConfig() {
-    const raw = localStorage.getItem('gas_inspected_seats') || '';
+    const prefix = getDashboardStoragePrefix();
+    const raw = localStorage.getItem(`gas_inspected_seats_${prefix}`) || '';
     inspectedSeatsSet.clear();
     raw.split(',').forEach(s => {
         const trimmed = s.trim();
-        if (trimmed) inspectedSeatsSet.add(String(trimmed).padStart(2, '0'));
+        if (trimmed && !isNaN(trimmed)) inspectedSeatsSet.add(String(parseInt(trimmed, 10)).padStart(2, '0'));
     });
 }
 
 function saveInspectedConfig() {
+    const prefix = getDashboardStoragePrefix();
     const arr = Array.from(inspectedSeatsSet).sort();
-    localStorage.setItem('gas_inspected_seats', arr.join(', '));
+    localStorage.setItem(`gas_inspected_seats_${prefix}`, arr.join(', '));
+}
+
+// 儀表板切換考次或班級（切換前若有未同步之查核／請假變更，自動先背景同步上雲端）
+function onDashboardFilterChange() {
+    if (hasUnsyncedInspections) {
+        syncInspectedToGAS(true);
+    }
+    const newExam = document.getElementById('dash-exam-select')?.value || currentStudent.examId;
+    const newClass = document.getElementById('dash-class-select')?.value || '701';
+    syncClassSelectors(newClass);
+    loadExamPreset(newExam);
+    loadAbsentConfig();
+    loadInspectedConfig();
+    initDashboardMatrix();
+    refreshDashboardData();
 }
 
 // 初始化儀表板座號方格 (包含學生作答狀態 + 老師查核小圓圈徽章)
@@ -664,7 +716,7 @@ function initDashboardMatrix() {
 
         matrix.appendChild(box);
     }
-    updateDashboardStats();
+    updateDashboardStats(lastDashboardCompletedCount);
 }
 
 function toggleSeatInspectionBadge(seatVal) {
@@ -694,7 +746,18 @@ function updateInspectionUI(seatVal) {
 
 function openStudentInspectModal(seatVal) {
     inspectingSeatVal = seatVal;
-    document.getElementById('inspect-title').textContent = `${document.getElementById('select-class').value} 班 ${seatVal} 號 學生紙本訂正查核`;
+    const cls = getActiveClassName();
+    const rec = dashboardRecordsMap[seatVal];
+
+    const namePart = rec && rec.name ? ` ${rec.name}` : '';
+    document.getElementById('inspect-title').textContent = `${cls} 班 ${seatVal} 號${namePart} 紙本訂正查核`;
+
+    const subtitleEl = document.getElementById('inspect-subtitle');
+    if (rec) {
+        subtitleEl.textContent = `段考成績：${rec.score} 分 ｜ 錯題數：${rec.wrongCount} 題 ｜ 狀態：${rec.status || '已完成訂正'}`;
+    } else {
+        subtitleEl.textContent = '狀態：尚未送出線上訂正紀錄（您仍可直接預先標記紙本查核）';
+    }
 
     const btn = document.getElementById('btn-toggle-inspect');
     if (inspectedSeatsSet.has(seatVal)) {
@@ -708,15 +771,53 @@ function openStudentInspectModal(seatVal) {
     const listEl = document.getElementById('inspect-cores-list');
     listEl.innerHTML = '';
 
-    const sampleWrongs = [3, 7, 18];
-    sampleWrongs.forEach(id => {
-        let qData = currentExamData && currentExamData.questions ? currentExamData.questions.find(q => q.id === id) : null;
-        const coreText = qData ? qData.coreSentence : `第 ${id} 題生理核心機制重點。`;
-        const item = document.createElement('div');
-        item.className = 'sentence-card';
-        item.innerHTML = `<strong>第 ${id} 題 主句：</strong>${coreText}`;
-        listEl.appendChild(item);
-    });
+    if (!rec) {
+        const emptyCard = document.createElement('div');
+        emptyCard.className = 'sentence-card';
+        emptyCard.textContent = '該座號目前尚未在雲端登錄線上訂正紀錄。若學生已於紙本訂正完畢，您仍可直接點擊下方按鈕標記「老師已查核」並同步至試算表。';
+        listEl.appendChild(emptyCard);
+    } else if (rec.wrongCount === 0 || (!rec.wrongQuestions?.length && !rec.cores)) {
+        const fullCard = document.createElement('div');
+        fullCard.className = 'sentence-card';
+        fullCard.textContent = '🎉 該生本次段考滿分全對，無錯題須訂正！';
+        listEl.appendChild(fullCard);
+    } else {
+        // 1. 顯示學生實際於系統鍵入之核心主句（來自 Google 試算表第 7 欄）
+        if (rec.cores && rec.cores.trim()) {
+            const stuHeader = document.createElement('div');
+            stuHeader.style.cssText = 'font-weight:700; color:#1e3a8a; font-size:0.88rem; margin:4px 0 6px;';
+            stuHeader.textContent = '✍️ 學生線上輸入之訂正重點：';
+            listEl.appendChild(stuHeader);
+
+            rec.cores.split(/\r?\n/).map(s => s.trim()).filter(Boolean).forEach(line => {
+                const item = document.createElement('div');
+                item.className = 'sentence-card';
+                item.textContent = line;
+                listEl.appendChild(item);
+            });
+        }
+
+        // 2. 對照顯示標準解答核心主句（方便老師快速眼動核驗紙本）
+        if (Array.isArray(rec.wrongQuestions) && rec.wrongQuestions.length > 0) {
+            const refHeader = document.createElement('div');
+            refHeader.style.cssText = 'font-weight:700; color:#047857; font-size:0.88rem; margin:12px 0 6px;';
+            refHeader.textContent = `📌 本生錯題標準核心主句對照（共 ${rec.wrongQuestions.length} 題）：`;
+            listEl.appendChild(refHeader);
+
+            rec.wrongQuestions.forEach(id => {
+                const qData = currentExamData && currentExamData.questions ? currentExamData.questions.find(q => q.id === id) : null;
+                const coreText = qData ? qData.coreSentence : `第 ${id} 題核心概念重點。`;
+                const item = document.createElement('div');
+                item.className = 'sentence-card';
+                item.style.borderLeftColor = '#10b981';
+                const strong = document.createElement('strong');
+                strong.textContent = `第 ${id} 題：`;
+                item.appendChild(strong);
+                item.appendChild(document.createTextNode(coreText));
+                listEl.appendChild(item);
+            });
+        }
+    }
 
     document.getElementById('modal-inspect').classList.remove('hidden');
 }
@@ -733,6 +834,7 @@ function closeInspectModal() {
 
 // 更新儀表板統計與繳交率
 function updateDashboardStats(completedCount = 0) {
+    lastDashboardCompletedCount = completedCount;
     const total = classSize;
     const absentCount = absentSeatsSet.size;
     const actualRequired = Math.max(1, total - absentCount);
@@ -756,48 +858,65 @@ function updateDashboardStats(completedCount = 0) {
 
         if (absentSeatsSet.has(val)) {
             box.className = 'seat-box status-absent';
+        } else if (dashboardRecordsMap[val] && dashboardRecordsMap[val].done) {
+            box.className = 'seat-box status-done';
         } else {
-            if (!box.classList.contains('status-done')) {
-                box.className = 'seat-box';
-            }
+            box.className = 'seat-box';
         }
         updateInspectionUI(val);
     }
 }
 
 function refreshDashboardData() {
-    updateDashboardStats(0);
+    const cls = getActiveClassName();
+    const examId = currentStudent.examId || '11501_2';
+    syncClassSelectors(cls);
 
     if (!gasAppUrl) {
-        updateDashboardStats(18);
-        document.getElementById('dash-avg-score').textContent = '78.5 分';
-        for (let i = 1; i <= 18; i++) {
-            const val = String(i).padStart(2, '0');
-            const box = document.getElementById(`matrix-seat-${val}`);
-            if (box && !absentSeatsSet.has(val)) {
-                box.className = 'seat-box status-done';
-            }
-        }
+        dashboardRecordsMap = {};
+        updateDashboardStats(0);
+        document.getElementById('dash-avg-score').textContent = '0 分';
         return;
     }
 
-    fetch(`${gasAppUrl}?action=getDashboard&class=${document.getElementById('select-class').value}`)
+    const url = `${gasAppUrl}?action=getDashboard&examId=${encodeURIComponent(examId)}&class=${encodeURIComponent(cls)}`;
+    fetch(url)
         .then(res => res.json())
         .then(data => {
             if (data && data.status === 'success') {
-                updateDashboardStats(data.completedCount || 0);
-                document.getElementById('dash-avg-score').textContent = `${data.avgScore} 分`;
-                cachedClassAvg = data.avgScore;
-
-                if (data.records) {
+                // 1. 重建該班真實學生紀錄對照表
+                dashboardRecordsMap = {};
+                if (Array.isArray(data.records)) {
                     data.records.forEach(r => {
-                        const seatBox = document.getElementById(`matrix-seat-${r.seat}`);
-                        if (seatBox && !absentSeatsSet.has(r.seat)) {
-                            seatBox.className = r.done ? 'seat-box status-done' : 'seat-box status-correcting';
-                        }
+                        const paddedSeat = String(r.seat).padStart(2, '0');
+                        dashboardRecordsMap[paddedSeat] = Object.assign({}, r, { seat: paddedSeat });
                     });
                 }
 
+                // 2. 若本機沒有尚未上傳的變動，直接以雲端資料覆蓋還原（實現換電腦 100% 同步！）
+                if (!hasUnsyncedInspections) {
+                    if (Array.isArray(data.inspectedSeats)) {
+                        inspectedSeatsSet.clear();
+                        data.inspectedSeats.forEach(s => {
+                            if (s) inspectedSeatsSet.add(String(s).padStart(2, '0'));
+                        });
+                        saveInspectedConfig();
+                    }
+                    if (Array.isArray(data.absentSeats)) {
+                        absentSeatsSet.clear();
+                        data.absentSeats.forEach(s => {
+                            if (s) absentSeatsSet.add(String(s).padStart(2, '0'));
+                        });
+                        saveAbsentConfig();
+                    }
+                }
+
+                // 3. 更新進度、平均分數與座號矩陣
+                updateDashboardStats(data.completedCount || 0);
+                document.getElementById('dash-avg-score').textContent = `${data.avgScore || 0} 分`;
+                cachedClassAvg = data.avgScore || 0;
+
+                // 4. 更新 Top 5 易錯題標靶
                 const errorUl = document.getElementById('dash-top-errors');
                 errorUl.innerHTML = '';
                 if (data.topErrors && data.topErrors.length > 0) {
@@ -807,6 +926,8 @@ function refreshDashboardData() {
                         li.innerHTML = `<span class="q-tag">第 ${err.id} 題</span> <span>錯題次數：<strong>${err.count}</strong> 人</span>`;
                         errorUl.appendChild(li);
                     });
+                } else {
+                    errorUl.innerHTML = '<li class="empty-msg">尚無學生送出錯題資料...</li>';
                 }
             }
         }).catch(err => console.log('儀表板輪詢:', err));
@@ -980,7 +1101,7 @@ function verifyTeacherSettingsPin() {
     }
 }
 
-// 20. 教師紙本查核變更標記與批次同步提示
+// 20. 教師紙本查核與請假座號：雲端批次同步至 Google 試算表＋離開頁面前防呆
 let hasUnsyncedInspections = false;
 function markInspectionChanged() {
     hasUnsyncedInspections = true;
@@ -993,13 +1114,68 @@ function markInspectionChanged() {
 
 function syncInspectedToGAS(silent = false) {
     saveInspectedConfig();
-    hasUnsyncedInspections = false;
+    saveAbsentConfig();
+
+    const examId = currentStudent.examId || '11501_2';
+    const cls = getActiveClassName();
+    const inspectedArr = Array.from(inspectedSeatsSet).sort();
+    const absentArr = Array.from(absentSeatsSet).sort();
+
     const btn = document.getElementById('btn-sync-inspected');
     if (btn) {
-        btn.style.background = '#2563eb';
-        btn.textContent = '💾 同步至試算表';
+        btn.disabled = true;
+        btn.textContent = '⏳ 雲端同步中...';
     }
-    if (!silent) {
-        alert(`✅ 已儲存本班教師紙本查核進度（已查核 ${inspectedSeatsSet.size} 人）！`);
+
+    const resetBtn = (synced) => {
+        if (btn) {
+            btn.disabled = false;
+            btn.style.background = synced ? '#2563eb' : '#f59e0b';
+            btn.textContent = synced ? '💾 同步至試算表' : '💾 重試同步 *';
+        }
+    };
+
+    if (!gasAppUrl) {
+        hasUnsyncedInspections = false;
+        resetBtn(true);
+        if (!silent) {
+            alert(`✅ 已於本機儲存查核進度（已查核 ${inspectedArr.length} 人、請假 ${absentArr.length} 人）。\n（目前未設定 GAS 網址，僅暫存於本機）`);
+        }
+        return;
     }
+
+    const payload = {
+        action: 'syncInspected',
+        examId: examId,
+        className: cls,
+        inspectedSeats: inspectedArr,
+        absentSeats: absentArr
+    };
+
+    fetch(gasAppUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    }).then(() => {
+        hasUnsyncedInspections = false;
+        resetBtn(true);
+        if (!silent) {
+            alert(`☁️ 已成功將 ${cls} 班（${examId}）的雲端狀態寫入 Google 試算表！\n\n• 👁️ 教師紙本查核：${inspectedArr.length} 人\n• 🏖️ 請假座號：${absentArr.length} 人\n\n換任何一台電腦打開儀表板都會自動同步！`);
+        }
+    }).catch(err => {
+        console.error('教師查核雲端同步異常:', err);
+        resetBtn(false);
+        if (!silent) {
+            alert('⚠️ 網路同步暫時失敗，進度已先安全儲存在本機，請稍後再按一次「同步至試算表」。');
+        }
+    });
 }
+
+// 關閉分頁防呆：避免老師勾選查核後忘記按「同步至試算表」就關掉視窗
+window.addEventListener('beforeunload', (e) => {
+    if (hasUnsyncedInspections && !isStudentOnlyMode) {
+        e.preventDefault();
+        e.returnValue = '您尚有未同步至 Google 試算表的教師紙本查核／請假紀錄，確定要離開嗎？';
+    }
+});

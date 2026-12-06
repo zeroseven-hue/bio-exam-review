@@ -1,17 +1,31 @@
 /**
  * ==========================================================================
- * 🧬 國中生物段考錯題診斷與訂正系統 - Google Apps Script (Code.gs 旗艦版)
+ * 🧬 國中生物段考錯題診斷與訂正系統 - Google Apps Script (Code.gs 旗艦雲端同步版)
  * 傳承與整合「楊光國中生物互動專案」標準試算表風格：
- * 
+ *
  * 🌟 核心特色：
  * 1. 自訂選單：【🧬 段考訂正工具】➜【✨ 一鍵美化所有工作表 (高雅科技藍調)】
  * 2. 智慧排版美化：首列凍結、38px 表頭、斑馬紋交替色、欄寬與字型最佳化
- * 3. In-Place Update (就地更新)：同座號覆蓋更新，不產生多列重複洗板
+ * 3. In-Place Update (就地更新)：同座號覆蓋更新，保留既有第9欄查核狀態，絕不洗板
  * 4. 座號 01~35 嚴格補零純文字格式 (@)，自動排序與學校點名冊 100% 吻合
- * 5. 易錯題與班級平均統計 API (支援大螢幕儀表板零延遲輪詢)
- * 6. LockService 腳本鎖保護：全班 35 人同秒交卷排隊寫入，絕不遺漏衝撞
+ * 5. 跨電腦雲端同步：支援「第9欄 教師紙本查核 (👁️ 已查核)」與「_班級設定（請假座號／查核紀錄）」
+ * 6. 儀表板即時 API：回傳該班每位學生真實錯題、抄寫主句、查核狀態、請假座號與 Top 5 易錯題
+ * 7. LockService 腳本鎖保護：全班 35 人同秒交卷排隊寫入，絕不遺漏衝撞
  * ==========================================================================
  */
+
+var META_SHEET_NAME = "_班級設定";
+var HEADERS = [
+  "提交時間",
+  "座號",
+  "姓名",
+  "段考成績",
+  "錯題數",
+  "錯題題號",
+  "抄寫核心主句紀錄",
+  "訂正狀態",
+  "教師紙本查核"
+];
 
 // 自訂試算表上方選單
 function onOpen() {
@@ -23,24 +37,29 @@ function onOpen() {
 }
 
 /**
- * 接收學生提交訂正紀錄
+ * 接收前端寫入請求：
+ * - submitRecord：學生提交訂正紀錄
+ * - syncInspected：教師一鍵同步紙本查核打勾 (👁️) 與今日請假座號至雲端
  */
 function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
-    // 排隊等待最多 30 秒，防止併發衝撞
+    // 排隊等待最多 30 秒，防止全班同時交卷衝撞
     lock.waitLock(30000);
 
     var contents = JSON.parse(e.postData.contents);
     var action = contents.action;
 
+    // ----------------------------------------------------------
+    // A. 學生送出錯題訂正紀錄
+    // ----------------------------------------------------------
     if (action === "submitRecord") {
-      var examId = contents.examId || "11501_2";
-      var className = contents.className || "701";
+      var examId = String(contents.examId || "11501_2").trim();
+      var className = String(contents.className || "701").trim();
       var sheetName = examId + "_" + className + "班";
       var sheet = getOrCreateExamSheet(sheetName);
 
-      var seat = String(contents.seat || "01").padStart(2, "0");
+      var seat = normalizeSeat(contents.seat);
       var name = contents.name || "";
       var score = contents.score !== undefined ? contents.score : 0;
       var wrongCount = contents.wrongCount !== undefined ? contents.wrongCount : 0;
@@ -49,25 +68,36 @@ function doPost(e) {
         return "[第" + c.id + "題] " + c.core;
       }).join("；\n");
 
-      // 檢查是否已有該座號資料（就地更新防洗板）
+      // 檢查是否已有該座號資料（就地更新防洗板，並保留原本第 9 欄查核狀態）
       var data = sheet.getDataRange().getValues();
       var foundRow = -1;
+      var existingInspected = "";
       for (var i = 1; i < data.length; i++) {
-        if (String(data[i][1]).padStart(2, "0") === seat) {
+        if (normalizeSeat(data[i][1]) === seat) {
           foundRow = i + 1;
+          existingInspected = data[i].length >= 9 ? String(data[i][8] || "") : "";
           break;
         }
       }
 
+      // 若老師先前已先預勾查核，亦自動保留
+      if (!existingInspected) {
+        var meta = getClassMeta(examId, className);
+        if (meta.inspectedSeats.indexOf(seat) > -1) {
+          existingInspected = "👁️ 已查核";
+        }
+      }
+
       var rowData = [
-        new Date(),       // 1. 提交時間
-        seat,             // 2. 座號 (01~35)
-        name,             // 3. 姓名
-        score,            // 4. 段考原始成績
-        wrongCount,       // 5. 錯題數
-        wrongQuestions,   // 6. 錯題題號
-        cores,            // 7. 抄寫核心主句紀錄
-        "已完成訂正"       // 8. 訂正狀態
+        new Date(),         // 1. 提交時間
+        "'" + seat,         // 2. 座號 (單引號強制純文字補零 01~35)
+        name,               // 3. 姓名
+        score,              // 4. 段考原始成績
+        wrongCount,         // 5. 錯題數
+        wrongQuestions,     // 6. 錯題題號
+        cores,              // 7. 抄寫核心主句紀錄
+        "已完成訂正",        // 8. 訂正狀態
+        existingInspected   // 9. 教師紙本查核
       ];
 
       if (foundRow > -1) {
@@ -78,14 +108,55 @@ function doPost(e) {
 
       // 自動依座號排序 (第 2 欄)
       if (sheet.getLastRow() > 2) {
-        sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).sort(2);
+        sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).sort(2);
       }
 
-      // 自動維護儲存格格式與列高
       formatExamSheet(sheet);
 
       return responseJSON({ status: "success", message: "紀錄已登錄" });
     }
+
+    // ----------------------------------------------------------
+    // B. 教師同步紙本查核狀態與請假座號（跨電腦雲端同步）
+    // ----------------------------------------------------------
+    if (action === "syncInspected") {
+      var syncExamId = String(contents.examId || "11501_2").trim();
+      var syncClass = String(contents.className || "701").trim();
+      var inspectedList = normalizeSeatArray(contents.inspectedSeats || []);
+      var absentList = normalizeSeatArray(contents.absentSeats || []);
+
+      // 1. 寫入 _班級設定（讓尚未線上交卷的座號與請假名單也能跨電腦同步）
+      saveClassMeta(syncExamId, syncClass, absentList, inspectedList);
+
+      // 2. 同步更新該班工作表的第 9 欄「教師紙本查核」
+      var targetSheetName = syncExamId + "_" + syncClass + "班";
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      var targetSheet = ss.getSheetByName(targetSheetName);
+      if (targetSheet) {
+        ensureExamHeaders(targetSheet);
+        var lastRow = targetSheet.getLastRow();
+        if (lastRow > 1) {
+          var seatValues = targetSheet.getRange(2, 2, lastRow - 1, 1).getValues();
+          var inspectColValues = [];
+          for (var r = 0; r < seatValues.length; r++) {
+            var sVal = normalizeSeat(seatValues[r][0]);
+            var isChecked = inspectedList.indexOf(sVal) > -1;
+            inspectColValues.push([isChecked ? "👁️ 已查核" : ""]);
+          }
+          targetSheet.getRange(2, 9, lastRow - 1, 1).setValues(inspectColValues);
+          formatExamSheet(targetSheet);
+        }
+      }
+
+      return responseJSON({
+        status: "success",
+        message: "已同步教師查核與請假紀錄至雲端",
+        inspectedCount: inspectedList.length,
+        absentCount: absentList.length
+      });
+    }
+
+    return responseJSON({ status: "error", message: "未知的 action: " + action });
   } catch (err) {
     return responseJSON({ status: "error", message: err.toString() });
   } finally {
@@ -94,60 +165,100 @@ function doPost(e) {
 }
 
 /**
- * 儀表板輪詢 API (取得班平均、完成人數、Top 5 易錯題)
+ * 儀表板輪詢 API（回傳班平均、完成人數、每位學生真實錯題與主句、教師查核名單、請假名單、Top 5 易錯題）
  */
 function doGet(e) {
   try {
     var params = e ? e.parameter : {};
-    var action = params.action || "getDashboard";
-    var examId = params.examId || "11501_2";
-    var className = params.class || "701";
+    var examId = String(params.examId || "11501_2").trim();
+    var className = String(params.class || "701").trim();
     var sheetName = examId + "_" + className + "班";
 
+    var meta = getClassMeta(examId, className);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(sheetName);
 
     if (!sheet || sheet.getLastRow() <= 1) {
       return responseJSON({
         status: "success",
+        examId: examId,
+        className: className,
         completedCount: 0,
         avgScore: 0,
         records: [],
-        topErrors: []
+        topErrors: [],
+        inspectedSeats: meta.inspectedSeats,
+        absentSeats: meta.absentSeats
       });
     }
 
+    ensureExamHeaders(sheet);
     var data = sheet.getDataRange().getValues();
     var rows = data.slice(1);
     var totalScore = 0;
     var records = [];
     var questionErrorMap = {};
+    var inspectedSet = {};
+
+    // 先納入 _班級設定 中的已查核座號
+    meta.inspectedSeats.forEach(function(s) { inspectedSet[s] = true; });
 
     rows.forEach(function(r) {
-      var seat = String(r[1]).padStart(2, "0");
+      if (!r[1] && !r[2]) return; // 略過空白列
+      var seat = normalizeSeat(r[1]);
       var score = parseFloat(r[3]) || 0;
       totalScore += score;
-      records.push({ seat: seat, name: r[2], score: score, done: true });
 
-      var wList = String(r[5]).split(",").map(function(s) { return s.trim(); }).filter(Boolean);
-      wList.forEach(function(qId) {
+      var wListStr = String(r[5] || "")
+        .split(",")
+        .map(function(s) { return s.trim(); })
+        .filter(Boolean);
+
+      var wListNums = wListStr
+        .map(function(s) { return parseInt(s, 10); })
+        .filter(function(n) { return !isNaN(n); });
+
+      wListStr.forEach(function(qId) {
         questionErrorMap[qId] = (questionErrorMap[qId] || 0) + 1;
+      });
+
+      var col9 = r.length >= 9 ? String(r[8] || "") : "";
+      var isInspected = col9.indexOf("已查核") > -1 || !!inspectedSet[seat];
+      if (isInspected) inspectedSet[seat] = true;
+
+      records.push({
+        seat: seat,
+        name: String(r[2] || ""),
+        score: score,
+        wrongCount: parseInt(r[4], 10) || wListNums.length,
+        wrongQuestions: wListNums,
+        cores: String(r[6] || ""),
+        status: String(r[7] || "已完成訂正"),
+        inspected: isInspected,
+        done: true
       });
     });
 
-    var avgScore = Math.round((totalScore / rows.length) * 10) / 10;
+    var avgScore = records.length > 0 ? Math.round((totalScore / records.length) * 10) / 10 : 0;
 
     var topErrors = Object.keys(questionErrorMap)
-      .map(function(k) { return { id: parseInt(k), count: questionErrorMap[k] }; })
+      .map(function(k) { return { id: parseInt(k, 10), count: questionErrorMap[k] }; })
+      .filter(function(item) { return !isNaN(item.id); })
       .sort(function(a, b) { return b.count - a.count; })
       .slice(0, 5);
 
+    var mergedInspected = Object.keys(inspectedSet).sort();
+
     return responseJSON({
       status: "success",
-      completedCount: rows.length,
+      examId: examId,
+      className: className,
+      completedCount: records.length,
       avgScore: avgScore,
       records: records,
-      topErrors: topErrors
+      topErrors: topErrors,
+      inspectedSeats: mergedInspected,
+      absentSeats: meta.absentSeats
     });
   } catch (err) {
     return responseJSON({ status: "error", message: err.toString() });
@@ -162,11 +273,115 @@ function getOrCreateExamSheet(sheetName) {
   var sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);
-    var headers = ["提交時間", "座號", "姓名", "段考成績", "錯題數", "錯題題號", "抄寫核心主句紀錄", "訂正狀態"];
-    sheet.appendRow(headers);
+    sheet.appendRow(HEADERS);
     formatExamSheet(sheet);
+  } else {
+    ensureExamHeaders(sheet);
   }
   return sheet;
+}
+
+/**
+ * 相容舊 8 欄工作表：自動補上第 9 欄「教師紙本查核」表頭
+ */
+function ensureExamHeaders(sheet) {
+  if (!sheet) return;
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(HEADERS);
+    return;
+  }
+  var col9Header = String(sheet.getRange(1, 9).getValue() || "").trim();
+  if (!col9Header) {
+    sheet.getRange(1, 9).setValue(HEADERS[8]);
+  }
+}
+
+/**
+ * 取得或建立 _班級設定 隱藏工作表（存放各考次各班之請假座號與教師查核狀態）
+ */
+function getOrCreateMetaSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(META_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(META_SHEET_NAME);
+    sheet.appendRow(["考次_班級鍵值", "請假座號", "教師已查核座號", "最後更新時間"]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, 4)
+      .setBackground("#334155")
+      .setFontColor("#FFFFFF")
+      .setFontWeight("bold");
+  }
+  return sheet;
+}
+
+function getClassMeta(examId, className) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(META_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return { absentSeats: [], inspectedSeats: [] };
+  }
+  var key = examId + "_" + className;
+  var data = sheet.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]).trim() === key) {
+      return {
+        absentSeats: parseSeatCsv(data[i][1]),
+        inspectedSeats: parseSeatCsv(data[i][2])
+      };
+    }
+  }
+  return { absentSeats: [], inspectedSeats: [] };
+}
+
+function saveClassMeta(examId, className, absentList, inspectedList) {
+  var sheet = getOrCreateMetaSheet();
+  var key = examId + "_" + className;
+  var data = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]).trim() === key) {
+      foundRow = i + 1;
+      break;
+    }
+  }
+  var rowValues = [
+    key,
+    "'" + absentList.join(", "),
+    "'" + inspectedList.join(", "),
+    new Date()
+  ];
+  if (foundRow > -1) {
+    sheet.getRange(foundRow, 1, 1, 4).setValues([rowValues]);
+  } else {
+    sheet.appendRow(rowValues);
+  }
+}
+
+function normalizeSeat(raw) {
+  var s = String(raw === undefined || raw === null ? "" : raw).replace(/^'/, "").trim();
+  var num = parseInt(s, 10);
+  if (!isNaN(num) && num > 0) {
+    return (num < 10 ? "0" : "") + String(num);
+  }
+  return s.length === 1 ? "0" + s : (s || "01");
+}
+
+function normalizeSeatArray(arr) {
+  var map = {};
+  (arr || []).forEach(function(item) {
+    var trimmed = String(item || "").trim();
+    if (trimmed) {
+      var norm = normalizeSeat(trimmed);
+      map[norm] = true;
+    }
+  });
+  return Object.keys(map).sort();
+}
+
+function parseSeatCsv(str) {
+  var raw = String(str || "").replace(/^'/, "").trim();
+  if (!raw) return [];
+  return normalizeSeatArray(raw.split(","));
 }
 
 /**
@@ -178,12 +393,14 @@ function formatAllSheets() {
   var count = 0;
 
   for (var i = 0; i < sheets.length; i++) {
+    if (sheets[i].getName() === META_SHEET_NAME) continue;
+    ensureExamHeaders(sheets[i]);
     formatExamSheet(sheets[i]);
     count++;
   }
 
   SpreadsheetApp.getActiveSpreadsheet().toast(
-    "已成功套用科技藍調美化至 " + count + " 個工作表！",
+    "已成功套用科技藍調美化至 " + count + " 個班級工作表！",
     "✨ 一鍵美化完成",
     4
   );
@@ -201,13 +418,14 @@ function sortActiveSheetBySeat() {
 }
 
 /**
- * 🌟 核心美化函數：科技藍調風格、斑馬交替紋、精準欄寬
+ * 🌟 核心美化函數：科技藍調風格、斑馬交替紋、精準欄寬（9 欄版）
  */
 function formatExamSheet(sheet) {
-  if (!sheet) return;
+  if (!sheet || sheet.getName() === META_SHEET_NAME) return;
 
+  ensureExamHeaders(sheet);
   var lastRow = Math.max(sheet.getLastRow(), 2);
-  var lastCol = 8;
+  var lastCol = HEADERS.length; // 9 欄
 
   // 1. 凍結首列與表頭高度 (38px)
   sheet.setFrozenRows(1);
@@ -232,6 +450,7 @@ function formatExamSheet(sheet) {
   sheet.setColumnWidth(6, 120); // 6. 錯題題號
   sheet.setColumnWidth(7, 340); // 7. 抄寫核心主句紀錄
   sheet.setColumnWidth(8, 100); // 8. 訂正狀態
+  sheet.setColumnWidth(9, 115); // 9. 教師紙本查核
 
   // 4. 資料列排版與垂直置中
   if (lastRow > 1) {
@@ -244,10 +463,10 @@ function formatExamSheet(sheet) {
     sheet.getRange(2, 4, lastRow - 1, 1).setHorizontalAlignment("center").setFontWeight("bold"); // 成績
     sheet.getRange(2, 5, lastRow - 1, 1).setHorizontalAlignment("center"); // 錯題數
     sheet.getRange(2, 6, lastRow - 1, 1).setHorizontalAlignment("center"); // 錯題題號
-    sheet.getRange(2, 7, lastRow - 1, 1).setHorizontalAlignment("left").setWrap(true);   // 主句自動換行
+    sheet.getRange(2, 7, lastRow - 1, 1).setHorizontalAlignment("left").setWrap(true); // 主句自動換行
     sheet.getRange(2, 8, lastRow - 1, 1).setHorizontalAlignment("center").setFontWeight("bold").setFontColor("#059669"); // 狀態綠色
+    sheet.getRange(2, 9, lastRow - 1, 1).setHorizontalAlignment("center").setFontWeight("bold").setFontColor("#4F46E5"); // 查核靛藍
 
-    // 設定資料列高 (給予主句充足空間)
     for (var r = 2; r <= Math.min(lastRow, 50); r++) {
       sheet.setRowHeight(r, 36);
     }
