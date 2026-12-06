@@ -1109,6 +1109,39 @@ body.student-lock-mode #view-settings {
     display: none !important;
 }
 
+/* 🔒 學生受控模式：禁止下拉切換學年與考次，改顯示老師指定唯讀鎖定膠囊 */
+body.student-lock-mode #select-exam {
+    display: none !important;
+}
+
+body.student-lock-mode #student-exam-locked-display {
+    display: flex !important;
+}
+
+.exam-locked-pill {
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 11px 14px;
+    background-color: #EFF6FF;
+    border: 1.5px solid #93C5FD;
+    border-radius: 10px;
+    color: #1E3A8A;
+    font-weight: 700;
+    font-size: 0.96rem;
+    user-select: none;
+}
+
+.exam-locked-pill .lock-badge {
+    background: #1E3A8A;
+    color: #FFFFFF;
+    font-size: 0.76rem;
+    padding: 3px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+    font-weight: 700;
+}
+
 /* 📘 段考診斷專屬：繳交點名框全套海洋藍同色系化 */
 .seat-box.status-done {
     background-color: #eff6ff !important;

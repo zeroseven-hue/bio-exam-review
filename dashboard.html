@@ -4,15 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>七年級生物段考錯題診斷與訂正系統</title>
-    <link rel="stylesheet" href="style.css?v=20261206">
+    <link rel="stylesheet" href="style.css?v=20261206c">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style id="pinGatekeeperStyle">
-/* 🔒 教師安全防護 PIN 密碼鎖樣式 */
+/* 🔒 教師安全防護 PIN 密碼鎖樣式（全大廳統一 8088 隱碼規範 ‧ 零閃屏保護） */
+html.pin-locked,
+html.pin-locked body {
+  background: #0f172a !important;
+  overflow: hidden !important;
+}
+html.pin-locked body > header,
+html.pin-locked body > main,
+html.pin-locked body > footer {
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
 .pin-modal-overlay {
   position: fixed !important;
   top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
-  background: rgba(15, 23, 42, 0.96) !important;
+  background: #0f172a !important;
+  background: rgba(15, 23, 42, 0.98) !important;
   backdrop-filter: blur(16px) !important;
   display: flex !important;
   justify-content: center !important;
@@ -31,11 +43,11 @@
   max-width: 420px !important;
   width: 90% !important;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7) !important;
-  animation: pinPopIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  animation: pinPopIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft JhengHei", sans-serif !important;
 }
 @keyframes pinPopIn {
-  from { opacity: 0; transform: scale(0.92); }
+  from { opacity: 0; transform: scale(0.94); }
   to { opacity: 1; transform: scale(1); }
 }
 .pin-icon {
@@ -98,9 +110,81 @@
   transform: translateY(-1px) !important;
 }
 </style>
+<script>
+(function preLockBeforePaint() {
+  try {
+    var authed = sessionStorage.getItem('bio_teacher_auth_passed') === 'true';
+    if (!authed) {
+      document.documentElement.classList.add('pin-locked');
+    }
+  } catch (e) {}
+})();
+</script>
 
 </head>
 <body>
+<!-- 🔒 教師安全防護 PIN 密碼解鎖 Modal（置於 body 最頂部，杜絕任何閃屏） -->
+<div id="pinLockModal" class="pin-modal-overlay hidden">
+  <div class="pin-modal-card">
+    <div class="pin-icon">🔒</div>
+    <h2>段考檢討 教師儀表板 安全鎖</h2>
+    <p>本平台為段考即時點名與試卷眼動核驗儀表板，請輸入教師管理密碼解鎖進入：</p>
+    <input type="password" id="pinInput" placeholder="請輸入密碼" maxlength="10" autocomplete="off">
+    <div id="pinErrorMsg" class="pin-error-text"></div>
+    <button id="btnSubmitPin" class="btn-pin-submit">🔓 解鎖進入系統</button>
+  </div>
+</div>
+<script>
+(function initGlobalHallGatekeeper() {
+  var SESSION_AUTH_KEY = 'bio_teacher_auth_passed';
+  var PIN_KEY = 'teacher_global_pin';
+  var DEFAULT_PIN = '8088';
+
+  var isAuthed = sessionStorage.getItem(SESSION_AUTH_KEY) === 'true';
+  var modal = document.getElementById('pinLockModal');
+  var pinInput = document.getElementById('pinInput');
+  var btnSubmit = document.getElementById('btnSubmitPin');
+  var errMsg = document.getElementById('pinErrorMsg');
+
+  if (!modal) return;
+
+  if (isAuthed) {
+    modal.classList.add('hidden');
+    document.documentElement.classList.remove('pin-locked');
+    return;
+  }
+
+  document.documentElement.classList.add('pin-locked');
+  modal.classList.remove('hidden');
+  if (pinInput) setTimeout(function() { pinInput.focus(); }, 60);
+
+  function verifyPin() {
+    var entered = (pinInput ? pinInput.value.trim() : '');
+    var validPin = localStorage.getItem(PIN_KEY) || DEFAULT_PIN;
+    if (entered === validPin) {
+      sessionStorage.setItem(SESSION_AUTH_KEY, 'true');
+      if (typeof isTeacherUnlocked !== 'undefined') isTeacherUnlocked = true;
+      modal.classList.add('hidden');
+      document.documentElement.classList.remove('pin-locked');
+      if (pinInput) pinInput.value = '';
+      if (errMsg) errMsg.textContent = '';
+    } else {
+      if (errMsg) errMsg.textContent = '❌ 密碼不正確，請重新輸入！';
+      if (pinInput) {
+        pinInput.value = '';
+        pinInput.focus();
+      }
+    }
+  }
+
+  if (btnSubmit) btnSubmit.onclick = verifyPin;
+  if (pinInput) {
+    pinInput.onkeydown = function(e) {
+      if (e.key === 'Enter') verifyPin();
+    };
+  }
+})();
+</script>
     <!-- 頂部導覽列 -->
     <header class="navbar">
         <div class="logo">🧬 生物段考錯題診斷與自主訂正系統</div>
@@ -133,6 +217,10 @@
                             <option value="11501_3">11501_七上第三次定期評量 (預設40題)</option>
                             <option value="custom">自訂外部題庫 JSON...</option>
                         </select>
+                        <div id="student-exam-locked-display" class="exam-locked-pill" style="display:none;">
+                            <span class="lock-badge">🔒 老師指定</span>
+                            <span id="student-exam-locked-text">11501_七上第二次定期評量 (40題/2.5分)</span>
+                        </div>
                     </div>
 
                     <div class="form-group">
@@ -552,7 +640,15 @@
     <div id="modal-qr" class="modal-overlay hidden">
         <div class="modal-card mini-card qr-card">
             <h2>📱 學生掃描 QR Code 進入訂正</h2>
-            <p class="subtitle">請同學使用平板相機掃描下方條碼立即開跑</p>
+            <p class="subtitle">老師先指定本次段考，學生掃碼後將自動鎖定該考次不可更改</p>
+            <div style="margin:12px 0 14px; text-align:left; background:#eff6ff; border:1.5px solid #93c5fd; border-radius:12px; padding:10px 12px;">
+                <label for="qr-dispatch-exam" style="display:block; font-size:0.84rem; font-weight:700; color:#1e3a8a; margin-bottom:6px;">📌 老師指定派發之學年與考次：</label>
+                <select id="qr-dispatch-exam" onchange="updateQrModalExam()" style="width:100%; padding:8px 10px; border:1.5px solid #3b82f6; border-radius:8px; font-weight:700; color:#1e3a8a; background:#fff; font-size:0.92rem;">
+                    <option value="11501_2">11501_七上第二次定期評量 (40題/2.5分)</option>
+                    <option value="11501_1">11501_七上第一次定期評量 (45題/100分)</option>
+                    <option value="11501_3">11501_七上第三次定期評量 (預設40題)</option>
+                </select>
+            </div>
             <div class="qr-image-wrap">
                 <img id="qr-code-img" src="" alt="訂正系統 QR Code" class="qr-img">
             </div>
@@ -592,90 +688,8 @@
     </div>
 
     <!-- 載入題庫與邏輯程式 -->
-    <script src="exam_data/presets.js?v=20261206b"></script>
-    <script src="app.js?v=20261206b"></script>
-
-<!-- 🔒 教師安全防護 PIN 密碼解鎖 Modal -->
-<div id="pinLockModal" class="pin-modal-overlay">
-  <div class="pin-modal-card">
-    <div class="pin-icon">🔒</div>
-    <h2>段考檢討 教師儀表板 安全鎖</h2>
-    <p>本平台為段考即時點名與試卷眼動核驗儀表板，請輸入教師管理密碼解鎖進入：</p>
-    <input type="password" id="pinInput" placeholder="請輸入密碼" maxlength="10" autocomplete="off">
-    <div id="pinErrorMsg" class="pin-error-text"></div>
-    <button id="btnSubmitPin" class="btn-pin-submit">🔓 解鎖進入系統</button>
-  </div>
-</div>
-
-
-<script>
-// ==================== 🔒 教師安全驗證門禁系統 (預設8088，無洩漏) ====================
-(function initGlobalHallGatekeeper() {
-  const SESSION_AUTH_KEY = 'bio_teacher_auth_passed';
-  const PIN_KEY = 'teacher_global_pin';
-  const DEFAULT_PIN = '8088';
-
-  function isAuthed() {
-    return sessionStorage.getItem(SESSION_AUTH_KEY) === 'true';
-  }
-
-  function setAuthed() {
-    sessionStorage.setItem(SESSION_AUTH_KEY, 'true');
-  }
-
-  function setup() {
-    const modal = document.getElementById('pinLockModal');
-    const pinInput = document.getElementById('pinInput');
-    const btnSubmit = document.getElementById('btnSubmitPin');
-    const errMsg = document.getElementById('pinErrorMsg');
-
-    if (!modal) return;
-
-    if (isAuthed()) {
-      modal.classList.add('hidden');
-      document.body.style.overflow = 'auto';
-      return;
-    }
-
-    // 未驗證：強制鎖定畫面
-    modal.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
-    if (pinInput) setTimeout(() => pinInput.focus(), 200);
-
-    function verifyPin() {
-      const entered = (pinInput ? pinInput.value.trim() : '');
-      const validPin = localStorage.getItem(PIN_KEY) || DEFAULT_PIN;
-      if (entered === validPin) {
-        setAuthed();
-        modal.classList.add('hidden');
-        document.body.style.overflow = 'auto';
-        if (pinInput) pinInput.value = '';
-        if (errMsg) errMsg.textContent = '';
-      } else {
-        if (errMsg) errMsg.textContent = '❌ 密碼不正確，請重新輸入！';
-        if (pinInput) {
-          pinInput.value = '';
-          pinInput.focus();
-        }
-      }
-    }
-
-    if (btnSubmit) btnSubmit.onclick = verifyPin;
-    if (pinInput) {
-      pinInput.onkeydown = (e) => {
-        if (e.key === 'Enter') verifyPin();
-      };
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', setup);
-  } else {
-    setup();
-  }
-})();
-</script>
-
+    <script src="exam_data/presets.js?v=20261206c"></script>
+    <script src="app.js?v=20261206c"></script>
 
 <!-- 版權與研發宣告頁尾 -->
 <footer class="platform-copyright-footer" style="margin-top: 50px; padding: 26px 16px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.88rem; border-top: 1px dashed rgba(100, 116, 139, 0.25); line-height: 1.8;">

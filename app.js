@@ -63,7 +63,9 @@ const isDashboardOnlyMode = urlParams.get('mode') === 'dashboard';
 window.addEventListener('DOMContentLoaded', () => {
     applyPermissionMode();
     initSeatDropdown();
-    loadExamPreset('11501_2');
+    const dispatchedExam = urlParams.get('exam');
+    const initialExam = (dispatchedExam && dispatchedExam !== 'custom') ? dispatchedExam : '11501_2';
+    loadExamPreset(initialExam);
     syncClassSelectors(document.getElementById('select-class')?.value || '701');
     loadAbsentConfig();
     loadInspectedConfig();
@@ -125,8 +127,23 @@ function loadExamPreset(examKey) {
     currentStudent.examId = examKey;
     const stuExamSel = document.getElementById('select-exam');
     const dashExamSel = document.getElementById('dash-exam-select');
+    const qrExamSel = document.getElementById('qr-dispatch-exam');
     if (stuExamSel && stuExamSel.value !== examKey && examKey !== 'custom') stuExamSel.value = examKey;
     if (dashExamSel && dashExamSel.value !== examKey) dashExamSel.value = examKey;
+    if (qrExamSel && qrExamSel.value !== examKey) qrExamSel.value = examKey;
+
+    // 同步學生端唯讀鎖定文字（讓學生清楚看到老師派發的考次，且不可變更）
+    const lockedTextEl = document.getElementById('student-exam-locked-text');
+    if (lockedTextEl) {
+        const matchedOpt = stuExamSel ? Array.from(stuExamSel.options).find(o => o.value === examKey) : null;
+        if (matchedOpt) {
+            lockedTextEl.textContent = matchedOpt.textContent;
+        } else if (window.EXAM_PRESETS && window.EXAM_PRESETS[examKey] && window.EXAM_PRESETS[examKey].examTitle) {
+            lockedTextEl.textContent = window.EXAM_PRESETS[examKey].examTitle;
+        } else {
+            lockedTextEl.textContent = examKey;
+        }
+    }
 
     if (window.EXAM_PRESETS && window.EXAM_PRESETS[examKey]) {
         currentExamData = window.EXAM_PRESETS[examKey];
@@ -1038,19 +1055,33 @@ function saveSettings() {
     alert(`✅ 教師設定已成功套用！\n\n• 總題數：${totalQ} 題\n• 配分模式：${mode === 'equal' ? '均分制 ('+scorePerQ+'分/題)' : '分段配分制'}\n• 學生登入頁已同步更新！`);
 }
 
-// 18. QR Code 投影彈窗（自動帶入 ?mode=student 純學生端參數）
+// 18. QR Code 投影彈窗（自動帶入 ?mode=student&exam=<老師指定考次>，並確保從 dashboard.html 投影也能指向學生入口頁）
 function openQrModal() {
-    // 取得基礎網址並附帶 ?mode=student
-    const baseUrl = window.location.href.split('?')[0].split('#')[0];
-    const studentUrl = `${baseUrl}?mode=student`;
+    const qrSelect = document.getElementById('qr-dispatch-exam');
+    if (qrSelect && currentStudent.examId && currentStudent.examId !== 'custom') {
+        qrSelect.value = currentStudent.examId;
+    }
+    updateQrModalExam();
+    document.getElementById('modal-qr').classList.remove('hidden');
+}
+
+function updateQrModalExam() {
+    const qrSelect = document.getElementById('qr-dispatch-exam');
+    const selectedExam = (qrSelect && qrSelect.value) ? qrSelect.value : (currentStudent.examId || '11501_2');
+    // 同步主頁面選中考次
+    if (selectedExam !== currentStudent.examId) {
+        loadExamPreset(selectedExam);
+    }
+
+    // 確保無論從首頁或 dashboard.html 點投影，學生連結一律指向首頁 index（避免導去有鎖的 dashboard.html）
+    const cleanUrl = window.location.href.split('?')[0].split('#')[0].replace(/dashboard\.html$/i, '');
+    const studentUrl = `${cleanUrl}?mode=student&exam=${encodeURIComponent(selectedExam)}`;
 
     const qrImg = document.getElementById('qr-code-img');
     const qrUrlInput = document.getElementById('qr-url-text');
 
-    qrUrlInput.value = studentUrl;
-    qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(studentUrl)}`;
-
-    document.getElementById('modal-qr').classList.remove('hidden');
+    if (qrUrlInput) qrUrlInput.value = studentUrl;
+    if (qrImg) qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(studentUrl)}`;
 }
 
 function closeQrModal() {
