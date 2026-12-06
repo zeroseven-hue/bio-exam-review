@@ -1372,3 +1372,134 @@ body.student-lock-mode #student-exam-locked-display {
         grid-template-columns: 1fr;
     }
 }
+
+/* 📊 教師後台：各班組距與班級平均輸入網格 */
+.stats-bracket-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+}
+.bracket-input-item {
+    background: #FFFFFF;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 10px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.bracket-input-item label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #334155;
+    text-align: center;
+}
+.bracket-input-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+.bracket-input-row input {
+    width: 60px;
+    padding: 5px 6px;
+    text-align: center;
+    font-weight: 700;
+    font-size: 0.98rem;
+    border: 1.5px solid #94A3B8;
+    border-radius: 6px;
+    color: #0F172A;
+}
+.bracket-sum-bar {
+    margin-top: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    background: #FFFFFF;
+    border: 1px dashed #93C5FD;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 0.9rem;
+    color: #1E3A8A;
+    font-weight: 700;
+}
+
+/* 📊 學生結算單：本班成績組距與班平均抄寫卡 */
+.student-stats-box {
+    background: linear-gradient(135deg, #EFF6FF 0%, #F0FDF4 100%);
+    border: 2px solid #60A5FA;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+}
+.student-stats-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.student-stats-title {
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: #1E3A8A;
+}
+.student-stats-avg-badge {
+    background: #1E3A8A;
+    color: #FFFFFF;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 0.92rem;
+    font-weight: 800;
+}
+.student-stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #FFFFFF;
+    border-radius: 8px;
+    overflow: hidden;
+    font-size: 0.86rem;
+    text-align: center;
+}
+.student-stats-table th {
+    background: #DBEAFE;
+    color: #1E3A8A;
+    padding: 6px 4px;
+    font-weight: 800;
+    border: 1px solid #BFDBFE;
+}
+.student-stats-table td {
+    padding: 7px 4px;
+    font-weight: 800;
+    color: #0F172A;
+    border: 1px solid #E2E8F0;
+}
+.student-stats-empty {
+    font-size: 0.86rem;
+    color: #475569;
+    background: #FFFFFF;
+    border-radius: 8px;
+    padding: 10px 12px;
+    text-align: center;
+    border: 1px dashed #93C5FD;
+}
+.paper-checklist-steps {
+    margin: 6px 0 0;
+    padding-left: 20px;
+    font-size: 0.88rem;
+    color: #7F1D1D;
+    line-height: 1.65;
+}
+
+@media (max-width: 640px) {
+    .stats-bracket-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .student-stats-table {
+        font-size: 0.76rem;
+    }
+}

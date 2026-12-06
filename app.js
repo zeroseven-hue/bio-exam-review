@@ -194,6 +194,7 @@ function onTeacherUnitSelectChange() {
     localStorage.setItem('cfg_dispatch_exam', unitKey);
     loadExamPreset(unitKey);
     loadTeacherSettingsUI();
+    loadClassStatsForTeacher();
 }
 
 function onExamChange() {
@@ -352,6 +353,9 @@ function proceedToCorrection() {
     currentStudent.name = document.getElementById('input-name').value.trim();
     currentStudent.className = document.getElementById('select-class').value;
     currentStudent.seat = document.getElementById('select-seat').value;
+
+    // 預先從雲端快取本班教師公告之組距與班平均（結算單秒速顯示）
+    prefetchStudentClassStats(currentStudent.examId, currentStudent.className);
 
     // 滿分生（錯 0 題）同樣寫入雲端試算表，讓儀表板亮綠燈並留存紀錄！
     if (currentStudent.expectedWrongCount === 0) {
@@ -709,6 +713,9 @@ function showSummaryModal(syncedOk = true) {
     }
     document.getElementById('modal-return-seat').textContent = `${currentStudent.seat} 號`;
 
+    // 載入並渲染教師公告之本班組距與班級平均（供學生抄寫於紙本考卷）
+    renderStudentSummaryClassStats(currentStudent.examId, currentStudent.className);
+
     const checkEl = document.getElementById('check-confirm-paper');
     if (checkEl) {
         checkEl.checked = false;
@@ -793,6 +800,7 @@ function switchMainView(viewName) {
     } else if (viewName === 'settings') {
         document.getElementById('btn-settings-view').classList.add('active');
         document.getElementById('view-settings').classList.add('active');
+        loadClassStatsForTeacher();
     }
 }
 
@@ -1410,3 +1418,240 @@ window.addEventListener('beforeunload', (e) => {
         e.returnValue = '您尚有未同步至 Google 試算表的教師紙本查核／請假紀錄，確定要離開嗎？';
     }
 });
+
+// ==========================================================================
+// 21. 教師發佈各班段考「組距」與「班級平均」＋ 學生結算單自動顯示抄寫表
+// ==========================================================================
+const BRACKET_FIELDS = [
+    { key: '100', id: 'brk-100', label: '100' },
+    { key: '90-99', id: 'brk-90', label: '90~99' },
+    { key: '80-89', id: 'brk-80', label: '80~89' },
+    { key: '70-79', id: 'brk-70', label: '70~79' },
+    { key: '60-69', id: 'brk-60', label: '60~69' },
+    { key: '50-59', id: 'brk-50', label: '50~59' },
+    { key: '40-49', id: 'brk-40', label: '40~49' },
+    { key: '0-39', id: 'brk-0', label: '39以下' }
+];
+
+let prefetchedClassStatsCache = {}; // { "11501_2_701": { classAvg, brackets, hasData } }
+
+function getStatsLocalKey(examId, cls) {
+    return `gas_class_stats_${examId}_${cls}`;
+}
+
+function updateBracketSumUI() {
+    let sum = 0;
+    BRACKET_FIELDS.forEach(f => {
+        const el = document.getElementById(f.id);
+        const val = parseInt(el ? el.value : '', 10);
+        if (!isNaN(val) && val > 0) sum += val;
+    });
+    const totalEl = document.getElementById('cfg-bracket-total');
+    if (totalEl) totalEl.textContent = sum;
+}
+
+function fillTeacherClassStatsForm(stats) {
+    const avgEl = document.getElementById('cfg-stats-avg');
+    if (avgEl) avgEl.value = (stats && stats.classAvg !== undefined && stats.classAvg !== null) ? stats.classAvg : '';
+    const brk = (stats && stats.brackets) ? stats.brackets : {};
+    BRACKET_FIELDS.forEach(f => {
+        const el = document.getElementById(f.id);
+        if (el) {
+            const v = brk[f.key];
+            el.value = (v !== undefined && v !== null && v !== '') ? v : '';
+        }
+    });
+    updateBracketSumUI();
+}
+
+function loadClassStatsForTeacher() {
+    const examId = document.getElementById('cfg-dispatch-exam')?.value || currentStudent.examId || '11501_2';
+    const cls = document.getElementById('cfg-stats-class')?.value || '701';
+    const statusEl = document.getElementById('cfg-stats-status');
+
+    // 先讀取本機暫存立即顯示
+    const localRaw = localStorage.getItem(getStatsLocalKey(examId, cls));
+    if (localRaw) {
+        try {
+            fillTeacherClassStatsForm(JSON.parse(localRaw));
+        } catch (e) {
+            fillTeacherClassStatsForm(null);
+        }
+    } else {
+        fillTeacherClassStatsForm(null);
+    }
+
+    if (!gasAppUrl) {
+        if (statusEl) statusEl.textContent = `目前為本機模式（${cls} 班）`;
+        return;
+    }
+
+    if (statusEl) statusEl.textContent = `⏳ 載入 ${cls} 班雲端組距中...`;
+    const url = `${gasAppUrl}?action=getClassStats&examId=${encodeURIComponent(examId)}&class=${encodeURIComponent(cls)}`;
+    fetch(url)
+        .then(res => res.json())
+        .then(data => {
+            if (data && data.status === 'success' && data.classStats) {
+                const stats = data.classStats;
+                if (stats.hasData) {
+                    fillTeacherClassStatsForm(stats);
+                    localStorage.setItem(getStatsLocalKey(examId, cls), JSON.stringify(stats));
+                    prefetchedClassStatsCache[`${examId}_${cls}`] = stats;
+                    if (statusEl) statusEl.textContent = `☁️ 已載入 ${cls} 班雲端公告資料`;
+                } else {
+                    if (statusEl) statusEl.textContent = `${cls} 班尚未發佈組距，請輸入後按發佈`;
+                }
+            }
+        })
+        .catch(() => {
+            if (statusEl) statusEl.textContent = `⚠️ 雲端讀取失敗，目前顯示本機暫存`;
+        });
+}
+
+function saveClassStatsToGAS() {
+    const examId = document.getElementById('cfg-dispatch-exam')?.value || currentStudent.examId || '11501_2';
+    const cls = document.getElementById('cfg-stats-class')?.value || '701';
+    const avgVal = (document.getElementById('cfg-stats-avg')?.value || '').trim();
+    const brackets = {};
+    let hasAnyBracket = false;
+
+    BRACKET_FIELDS.forEach(f => {
+        const raw = (document.getElementById(f.id)?.value || '').trim();
+        if (raw !== '') {
+            const num = Math.max(0, parseInt(raw, 10) || 0);
+            brackets[f.key] = num;
+            hasAnyBracket = true;
+        } else {
+            brackets[f.key] = 0;
+        }
+    });
+
+    if (!avgVal && !hasAnyBracket) {
+        alert('⚠️ 請至少輸入「本班平均分數」或任一項「組距人數」再發佈！');
+        return;
+    }
+
+    const statsObj = { classAvg: avgVal, brackets: brackets, hasData: true };
+    localStorage.setItem(getStatsLocalKey(examId, cls), JSON.stringify(statsObj));
+    prefetchedClassStatsCache[`${examId}_${cls}`] = statsObj;
+
+    const btn = document.getElementById('btn-save-class-stats');
+    const statusEl = document.getElementById('cfg-stats-status');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ 正在發佈至雲端試算表...';
+    }
+
+    const doneUI = (ok) => {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '☁️ 儲存並發佈本班組距與平均給學生查看';
+        }
+        if (statusEl) {
+            statusEl.textContent = ok ? `✅ 已雲端發佈 ${cls} 班組距與平均！` : `⚠️ 網路異常，已先儲存於本機`;
+        }
+    };
+
+    if (!gasAppUrl) {
+        doneUI(true);
+        alert(`✅ 已於本機儲存 ${cls} 班組距與平均（班平均：${avgVal || '未填'} 分）！`);
+        return;
+    }
+
+    fetch(gasAppUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            action: 'saveClassStats',
+            examId: examId,
+            className: cls,
+            classAvg: avgVal,
+            brackets: brackets
+        })
+    }).then(() => {
+        doneUI(true);
+        alert(`☁️ 已成功發佈 ${cls} 班（${examId}）的段考組距與班平均！\n\n• 班級平均：${avgVal || '未填'} 分\n• 組距人數合計：${document.getElementById('cfg-bracket-total')?.textContent || 0} 人\n\n該班學生完成訂正後，平板結算單將自動顯示讓學生抄寫在紙本考卷上！`);
+    }).catch(err => {
+        console.error('組距雲端發佈失敗:', err);
+        doneUI(false);
+        alert('⚠️ 雲端發佈暫時失敗，已先保存在本機，請稍後再試一次。');
+    });
+}
+
+function prefetchStudentClassStats(examId, cls) {
+    if (!gasAppUrl) return;
+    const key = `${examId}_${cls}`;
+    const url = `${gasAppUrl}?action=getClassStats&examId=${encodeURIComponent(examId)}&class=${encodeURIComponent(cls)}`;
+    fetch(url)
+        .then(res => res.json())
+        .then(data => {
+            if (data && data.status === 'success' && data.classStats && data.classStats.hasData) {
+                prefetchedClassStatsCache[key] = data.classStats;
+                localStorage.setItem(getStatsLocalKey(examId, cls), JSON.stringify(data.classStats));
+            }
+        })
+        .catch(() => {});
+}
+
+function renderStudentSummaryClassStats(examId, cls) {
+    const classLabelEl = document.getElementById('summary-stats-class-label');
+    const avgBadgeEl = document.getElementById('summary-stats-avg-badge');
+    const tableWrapEl = document.getElementById('summary-stats-table-wrap');
+    if (!tableWrapEl) return;
+
+    if (classLabelEl) classLabelEl.textContent = `${cls} 班`;
+
+    const drawStats = (stats) => {
+        if (!stats || !stats.hasData) {
+            if (avgBadgeEl) avgBadgeEl.textContent = '班平均：尚未公告';
+            tableWrapEl.innerHTML = '<div class="student-stats-empty">📌 老師尚未線上公佈本班組距與平均，請依教室黑板公告抄寫至紙本考卷。</div>';
+            return;
+        }
+        if (avgBadgeEl) {
+            avgBadgeEl.textContent = stats.classAvg ? `班級平均：${stats.classAvg} 分` : '班級平均：依黑板公告';
+        }
+        const brk = stats.brackets || {};
+        const headerCells = BRACKET_FIELDS.map(f => `<th>${f.label}</th>`).join('');
+        const bodyCells = BRACKET_FIELDS.map(f => {
+            const val = brk[f.key] !== undefined && brk[f.key] !== '' ? brk[f.key] : 0;
+            return `<td>${val}人</td>`;
+        }).join('');
+        tableWrapEl.innerHTML = `
+            <table class="student-stats-table">
+                <thead><tr>${headerCells}</tr></thead>
+                <tbody><tr>${bodyCells}</tr></tbody>
+            </table>
+        `;
+    };
+
+    const cacheKey = `${examId}_${cls}`;
+    if (prefetchedClassStatsCache[cacheKey] && prefetchedClassStatsCache[cacheKey].hasData) {
+        drawStats(prefetchedClassStatsCache[cacheKey]);
+    } else {
+        const localRaw = localStorage.getItem(getStatsLocalKey(examId, cls));
+        if (localRaw) {
+            try { drawStats(JSON.parse(localRaw)); } catch (e) {}
+        }
+    }
+
+    if (gasAppUrl) {
+        const url = `${gasAppUrl}?action=getClassStats&examId=${encodeURIComponent(examId)}&class=${encodeURIComponent(cls)}`;
+        fetch(url)
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.status === 'success') {
+                    if (data.classStats && data.classStats.hasData) {
+                        prefetchedClassStatsCache[cacheKey] = data.classStats;
+                        localStorage.setItem(getStatsLocalKey(examId, cls), JSON.stringify(data.classStats));
+                    }
+                    drawStats(data.classStats);
+                }
+            })
+            .catch(() => {
+                if (!prefetchedClassStatsCache[cacheKey]) drawStats(null);
+            });
+    } else if (!prefetchedClassStatsCache[cacheKey]) {
+        drawStats(null);
+    }
+}

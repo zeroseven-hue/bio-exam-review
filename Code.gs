@@ -41,6 +41,7 @@ function onOpen() {
  * - startCorrection：學生核對資料進入訂正時回報（讓儀表板即時亮起「🔴 訂正中」紅燈）
  * - submitRecord：學生完成訂正提交紀錄（轉為「🟢 已完成訂正」綠燈）
  * - syncInspected：教師一鍵同步紙本查核打勾 (👁️) 與今日請假座號至雲端
+ * - saveClassStats：教師發佈各班段考「組距」與「班級平均」供學生端顯示並抄寫於紙本考卷
  */
 function doPost(e) {
   var lock = LockService.getScriptLock();
@@ -222,6 +223,23 @@ function doPost(e) {
       });
     }
 
+    // ----------------------------------------------------------
+    // C. 教師發佈各班段考組距與班級平均（雲端同步給學生平板顯示）
+    // ----------------------------------------------------------
+    if (action === "saveClassStats") {
+      var statsExamId = String(contents.examId || "11501_2").trim();
+      var statsClass = String(contents.className || "701").trim();
+      var classAvg = contents.classAvg !== undefined && contents.classAvg !== null ? String(contents.classAvg).trim() : "";
+      var bracketsObj = contents.brackets || {};
+
+      saveClassStatsMeta(statsExamId, statsClass, classAvg, bracketsObj);
+
+      return responseJSON({
+        status: "success",
+        message: "已發佈 " + statsClass + " 班之組距與班平均至雲端"
+      });
+    }
+
     return responseJSON({ status: "error", message: "未知的 action: " + action });
   } catch (err) {
     return responseJSON({ status: "error", message: err.toString() });
@@ -231,16 +249,30 @@ function doPost(e) {
 }
 
 /**
- * 儀表板輪詢 API（回傳班平均、完成人數、每位學生真實錯題與主句、教師查核名單、請假名單、Top 5 易錯題）
+ * 儀表板與學生端查詢 API：
+ * - action=getClassStats：僅回傳該班「教師公告之組距與班級平均」（供學生端安全讀取，絕不回傳任何個別學生資料）
+ * - action=getDashboard（預設）：回傳班平均、完成人數、學生明細、查核名單、請假名單、Top 5 易錯題與公告組距
  */
 function doGet(e) {
   try {
     var params = e ? e.parameter : {};
+    var action = String(params.action || "getDashboard").trim();
     var examId = String(params.examId || "11501_2").trim();
     var className = String(params.class || "701").trim();
-    var sheetName = examId + "_" + className + "班";
 
     var meta = getClassMeta(examId, className);
+
+    // 學生端專用安全端點：只回傳統計組距與班平均，零個資外洩風險
+    if (action === "getClassStats") {
+      return responseJSON({
+        status: "success",
+        examId: examId,
+        className: className,
+        classStats: meta.classStats
+      });
+    }
+
+    var sheetName = examId + "_" + className + "班";
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(sheetName);
 
@@ -250,11 +282,13 @@ function doGet(e) {
         examId: examId,
         className: className,
         completedCount: 0,
+        correctingCount: 0,
         avgScore: 0,
         records: [],
         topErrors: [],
         inspectedSeats: meta.inspectedSeats,
-        absentSeats: meta.absentSeats
+        absentSeats: meta.absentSeats,
+        classStats: meta.classStats
       });
     }
 
@@ -348,7 +382,8 @@ function doGet(e) {
       records: records,
       topErrors: topErrors,
       inspectedSeats: mergedInspected,
-      absentSeats: meta.absentSeats
+      absentSeats: meta.absentSeats,
+      classStats: meta.classStats
     });
   } catch (err) {
     return responseJSON({ status: "error", message: err.toString() });
@@ -387,40 +422,64 @@ function ensureExamHeaders(sheet) {
 }
 
 /**
- * 取得或建立 _班級設定 隱藏工作表（存放各考次各班之請假座號與教師查核狀態）
+ * 取得或建立 _班級設定 工作表（存放各考次各班之請假座號、教師查核、公告班平均與組距）
  */
 function getOrCreateMetaSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(META_SHEET_NAME);
+  var metaHeaders = ["考次_班級鍵值", "請假座號", "教師已查核座號", "最後更新時間", "教師公告班平均", "教師公告組距JSON"];
   if (!sheet) {
     sheet = ss.insertSheet(META_SHEET_NAME);
-    sheet.appendRow(["考次_班級鍵值", "請假座號", "教師已查核座號", "最後更新時間"]);
+    sheet.appendRow(metaHeaders);
     sheet.setFrozenRows(1);
-    sheet.getRange(1, 1, 1, 4)
+    sheet.getRange(1, 1, 1, 6)
       .setBackground("#334155")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold");
+  } else {
+    // 相容既有 4 欄工作表：自動補齊第 5、6 欄表頭
+    if (!String(sheet.getRange(1, 5).getValue() || "").trim()) {
+      sheet.getRange(1, 5).setValue(metaHeaders[4]).setBackground("#334155").setFontColor("#FFFFFF").setFontWeight("bold");
+    }
+    if (!String(sheet.getRange(1, 6).getValue() || "").trim()) {
+      sheet.getRange(1, 6).setValue(metaHeaders[5]).setBackground("#334155").setFontColor("#FFFFFF").setFontWeight("bold");
+    }
   }
   return sheet;
 }
 
 function getClassMeta(examId, className) {
+  var defaultStats = { classAvg: "", brackets: {}, hasData: false };
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(META_SHEET_NAME);
   if (!sheet || sheet.getLastRow() <= 1) {
-    return { absentSeats: [], inspectedSeats: [] };
+    return { absentSeats: [], inspectedSeats: [], classStats: defaultStats };
   }
   var key = examId + "_" + className;
   var data = sheet.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() === key) {
+      var rawAvg = data[i].length >= 5 ? String(data[i][4] !== undefined && data[i][4] !== null ? data[i][4] : "").replace(/^'/, "").trim() : "";
+      var rawBrackets = data[i].length >= 6 ? String(data[i][5] || "").replace(/^'/, "").trim() : "";
+      var parsedBrackets = {};
+      if (rawBrackets) {
+        try { parsedBrackets = JSON.parse(rawBrackets); } catch (e) {}
+      }
+      var hasBracketVal = Object.keys(parsedBrackets).some(function(k) {
+        return parsedBrackets[k] !== "" && parsedBrackets[k] !== null && parsedBrackets[k] !== undefined;
+      });
       return {
         absentSeats: parseSeatCsv(data[i][1]),
-        inspectedSeats: parseSeatCsv(data[i][2])
+        inspectedSeats: parseSeatCsv(data[i][2]),
+        classStats: {
+          classAvg: rawAvg,
+          brackets: parsedBrackets,
+          hasData: !!(rawAvg || hasBracketVal)
+        }
       };
     }
   }
-  return { absentSeats: [], inspectedSeats: [] };
+  return { absentSeats: [], inspectedSeats: [], classStats: defaultStats };
 }
 
 function saveClassMeta(examId, className, absentList, inspectedList) {
@@ -428,9 +487,13 @@ function saveClassMeta(examId, className, absentList, inspectedList) {
   var key = examId + "_" + className;
   var data = sheet.getDataRange().getValues();
   var foundRow = -1;
+  var existingAvg = "";
+  var existingBrackets = "";
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() === key) {
       foundRow = i + 1;
+      existingAvg = data[i].length >= 5 ? String(data[i][4] !== undefined && data[i][4] !== null ? data[i][4] : "") : "";
+      existingBrackets = data[i].length >= 6 ? String(data[i][5] || "") : "";
       break;
     }
   }
@@ -438,10 +501,43 @@ function saveClassMeta(examId, className, absentList, inspectedList) {
     key,
     "'" + absentList.join(", "),
     "'" + inspectedList.join(", "),
-    new Date()
+    new Date(),
+    existingAvg ? "'" + existingAvg.replace(/^'/, "") : "",
+    existingBrackets ? "'" + existingBrackets.replace(/^'/, "") : ""
   ];
   if (foundRow > -1) {
-    sheet.getRange(foundRow, 1, 1, 4).setValues([rowValues]);
+    sheet.getRange(foundRow, 1, 1, 6).setValues([rowValues]);
+  } else {
+    sheet.appendRow(rowValues);
+  }
+}
+
+function saveClassStatsMeta(examId, className, classAvg, bracketsObj) {
+  var sheet = getOrCreateMetaSheet();
+  var key = examId + "_" + className;
+  var data = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  var existingAbsent = "";
+  var existingInspected = "";
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]).trim() === key) {
+      foundRow = i + 1;
+      existingAbsent = String(data[i][1] || "");
+      existingInspected = String(data[i][2] || "");
+      break;
+    }
+  }
+  var jsonStr = JSON.stringify(bracketsObj || {});
+  var rowValues = [
+    key,
+    existingAbsent ? "'" + existingAbsent.replace(/^'/, "") : "",
+    existingInspected ? "'" + existingInspected.replace(/^'/, "") : "",
+    new Date(),
+    classAvg ? "'" + String(classAvg).replace(/^'/, "") : "",
+    "'" + jsonStr
+  ];
+  if (foundRow > -1) {
+    sheet.getRange(foundRow, 1, 1, 6).setValues([rowValues]);
   } else {
     sheet.appendRow(rowValues);
   }
