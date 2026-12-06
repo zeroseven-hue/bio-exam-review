@@ -89,15 +89,15 @@ function doPost(e) {
       }
 
       var rowData = [
-        new Date(),         // 1. 提交時間
-        "'" + seat,         // 2. 座號 (單引號強制純文字補零 01~35)
-        name,               // 3. 姓名
-        score,              // 4. 段考原始成績
-        wrongCount,         // 5. 錯題數
-        wrongQuestions,     // 6. 錯題題號
-        cores,              // 7. 抄寫核心主句紀錄
-        "已完成訂正",        // 8. 訂正狀態
-        existingInspected   // 9. 教師紙本查核
+        new Date(),            // 1. 提交時間
+        "'" + seat,            // 2. 座號 (單引號強制純文字補零 01~35)
+        name,                  // 3. 姓名
+        score,                 // 4. 段考原始成績
+        wrongCount,            // 5. 錯題數
+        "'" + wrongQuestions,  // 6. 錯題題號 (單引號強制純文字，防試算表把 "1, 2" 誤轉成 1月2日)
+        cores,                 // 7. 抄寫核心主句紀錄
+        "已完成訂正",           // 8. 訂正狀態
+        existingInspected      // 9. 教師紙本查核
       ];
 
       if (foundRow > -1) {
@@ -209,17 +209,27 @@ function doGet(e) {
       var score = parseFloat(r[3]) || 0;
       totalScore += score;
 
-      var wListStr = String(r[5] || "")
-        .split(",")
-        .map(function(s) { return s.trim(); })
-        .filter(Boolean);
+      var rawWrongCell = r[5];
+      var wListNums = [];
+      if (!(rawWrongCell instanceof Date)) {
+        wListNums = String(rawWrongCell || "")
+          .replace(/^'/, "")
+          .split(",")
+          .map(function(s) { return parseInt(s.trim(), 10); })
+          .filter(function(n) { return !isNaN(n) && n > 0; });
+      }
+      // 救援機制：若舊資料曾被試算表轉成日期導致空陣列，自動從第 7 欄 [第N題] 還原題號
+      if (wListNums.length === 0 && r[6]) {
+        var matches = String(r[6]).match(/\[第(\d+)題\]/g) || [];
+        matches.forEach(function(m) {
+          var num = parseInt(m.replace(/\D/g, ""), 10);
+          if (!isNaN(num) && wListNums.indexOf(num) === -1) wListNums.push(num);
+        });
+      }
 
-      var wListNums = wListStr
-        .map(function(s) { return parseInt(s, 10); })
-        .filter(function(n) { return !isNaN(n); });
-
-      wListStr.forEach(function(qId) {
-        questionErrorMap[qId] = (questionErrorMap[qId] || 0) + 1;
+      wListNums.forEach(function(qNum) {
+        var key = String(qNum);
+        questionErrorMap[key] = (questionErrorMap[key] || 0) + 1;
       });
 
       var col9 = r.length >= 9 ? String(r[8] || "") : "";
@@ -462,7 +472,7 @@ function formatExamSheet(sheet) {
     sheet.getRange(2, 3, lastRow - 1, 1).setHorizontalAlignment("center").setFontWeight("bold"); // 姓名
     sheet.getRange(2, 4, lastRow - 1, 1).setHorizontalAlignment("center").setFontWeight("bold"); // 成績
     sheet.getRange(2, 5, lastRow - 1, 1).setHorizontalAlignment("center"); // 錯題數
-    sheet.getRange(2, 6, lastRow - 1, 1).setHorizontalAlignment("center"); // 錯題題號
+    sheet.getRange(2, 6, lastRow - 1, 1).setHorizontalAlignment("center").setNumberFormat("@"); // 錯題題號純文字防轉日期
     sheet.getRange(2, 7, lastRow - 1, 1).setHorizontalAlignment("left").setWrap(true); // 主句自動換行
     sheet.getRange(2, 8, lastRow - 1, 1).setHorizontalAlignment("center").setFontWeight("bold").setFontColor("#059669"); // 狀態綠色
     sheet.getRange(2, 9, lastRow - 1, 1).setHorizontalAlignment("center").setFontWeight("bold").setFontColor("#4F46E5"); // 查核靛藍

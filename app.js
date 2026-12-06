@@ -596,6 +596,11 @@ function finishAndReset() {
 
     document.getElementById('input-name').value = '';
     document.getElementById('input-score').value = '';
+    const hintText = document.getElementById('score-calc-hint');
+    if (hintText) {
+        hintText.textContent = '請輸入成績以計算應錯題數';
+        hintText.style.color = '';
+    }
     document.getElementById('bubble-section').classList.add('hidden');
     document.getElementById('btn-start-correct').disabled = true;
     currentStudent.wrongQuestionIds = [];
@@ -814,14 +819,22 @@ function openStudentInspectModal(seatVal) {
             });
         }
 
-        // 2. 對照顯示標準解答核心主句（方便老師快速眼動核驗紙本）
-        if (Array.isArray(rec.wrongQuestions) && rec.wrongQuestions.length > 0) {
+        // 2. 對照顯示標準解答核心主句（方便老師快速眼動核驗紙本；若舊列題號曾被試算表誤轉日期，自動從 cores 救援題號）
+        let refWrongIds = Array.isArray(rec.wrongQuestions) ? rec.wrongQuestions.slice() : [];
+        if (refWrongIds.length === 0 && rec.cores) {
+            const matches = rec.cores.match(/\[第(\d+)題\]/g) || [];
+            matches.forEach(m => {
+                const n = parseInt(m.replace(/\D/g, ''), 10);
+                if (!isNaN(n) && !refWrongIds.includes(n)) refWrongIds.push(n);
+            });
+        }
+        if (refWrongIds.length > 0) {
             const refHeader = document.createElement('div');
             refHeader.style.cssText = 'font-weight:700; color:#047857; font-size:0.88rem; margin:12px 0 6px;';
-            refHeader.textContent = `📌 本生錯題標準核心主句對照（共 ${rec.wrongQuestions.length} 題）：`;
+            refHeader.textContent = `📌 本生錯題標準核心主句對照（共 ${refWrongIds.length} 題）：`;
             listEl.appendChild(refHeader);
 
-            rec.wrongQuestions.forEach(id => {
+            refWrongIds.forEach(id => {
                 const qData = currentExamData && currentExamData.questions ? currentExamData.questions.find(q => q.id === id) : null;
                 const coreText = qData ? qData.coreSentence : `第 ${id} 題核心概念重點。`;
                 const item = document.createElement('div');
