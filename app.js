@@ -61,17 +61,41 @@ const urlParams = new URLSearchParams(window.location.search);
 const isStudentOnlyMode = urlParams.get('mode') === 'student';
 const isDashboardOnlyMode = urlParams.get('mode') === 'dashboard';
 
+// 各班實際人數對照表（對齊實際點名冊，其餘班級採用預設 classSize）
+const DEFAULT_CLASS_SIZES = {
+    '701': 26,
+    '702': 28,
+    '704': 26,
+    '706': 26
+};
+
+let dispatchedCooldownSec = null; // 教師透過 QR 網址 &cool=X 派發之秒數
+
+function getClassSizeFor(cls) {
+    const key = String(cls || '').trim();
+    if (DEFAULT_CLASS_SIZES[key]) return DEFAULT_CLASS_SIZES[key];
+    return classSize || 35;
+}
+
 // 初始化
 window.addEventListener('DOMContentLoaded', () => {
     applyPermissionMode();
-    initSeatDropdown();
+
+    // 支援 QR 網址自帶教師指定秒數 (&cool=5)
+    const rawUrlCool = urlParams.get('cool');
+    if (rawUrlCool !== null && rawUrlCool !== '' && !isNaN(parseInt(rawUrlCool, 10))) {
+        dispatchedCooldownSec = Math.max(0, Math.min(30, parseInt(rawUrlCool, 10)));
+    }
+
     const dispatchedExam = urlParams.get('exam');
     const savedTeacherUnit = localStorage.getItem('cfg_dispatch_exam');
     const initialExam = (dispatchedExam && dispatchedExam !== 'custom')
         ? dispatchedExam
         : ((!isStudentOnlyMode && savedTeacherUnit) ? savedTeacherUnit : '11501_2');
     loadExamPreset(initialExam);
-    syncClassSelectors(document.getElementById('select-class')?.value || '701');
+    const initCls = document.getElementById('select-class')?.value || '701';
+    syncClassSelectors(initCls);
+    initSeatDropdown(initCls);
     loadAbsentConfig();
     loadInspectedConfig();
     loadTeacherSettingsUI();
@@ -133,17 +157,30 @@ function applyPermissionMode() {
     }
 }
 
-// 1. 初始化座號選單 (01 ~ 35)
-function initSeatDropdown() {
+// 1. 初始化座號選單（依所選班級自動套用該班實際人數，例如 701→26、702→28）
+function initSeatDropdown(clsOverride) {
     const seatSelect = document.getElementById('select-seat');
+    if (!seatSelect) return;
+    const cls = clsOverride || document.getElementById('select-class')?.value || '701';
+    const maxSeats = getClassSizeFor(cls);
+    const prevVal = seatSelect.value;
     seatSelect.innerHTML = '';
-    for (let i = 1; i <= classSize; i++) {
+    for (let i = 1; i <= maxSeats; i++) {
         const val = String(i).padStart(2, '0');
         const opt = document.createElement('option');
         opt.value = val;
         opt.textContent = `${val} 號`;
         seatSelect.appendChild(opt);
     }
+    if (prevVal && parseInt(prevVal, 10) <= maxSeats) {
+        seatSelect.value = prevVal;
+    }
+}
+
+function onStudentClassChange() {
+    const cls = document.getElementById('select-class')?.value || '701';
+    currentStudent.className = cls;
+    initSeatDropdown(cls);
 }
 
 // 2. 載入單元題庫資料
@@ -406,35 +443,149 @@ function updateWrongCountUI() {
     }
 }
 
-// 6. 點擊「核對資料並開始錯題訂正」→ 跳出二次確認防呆彈窗
+// 6. 點擊「核對資料並開始錯題訂正」→ 先經雲端正向盲驗（絕不公開成績），通過才跳二次核對彈窗
+const verifyFailTracker = {}; // { "701_05": { count: 0, lockUntil: 0 } }
+
+function showVerifyMismatchModal(title, msg) {
+    const tEl = document.getElementById('verify-mismatch-title');
+    const mEl = document.getElementById('verify-mismatch-msg');
+    if (tEl) tEl.textContent = title;
+    if (mEl) mEl.textContent = msg;
+    document.getElementById('modal-verify-mismatch')?.classList.remove('hidden');
+}
+
+function closeVerifyMismatchModal() {
+    document.getElementById('modal-verify-mismatch')?.classList.add('hidden');
+}
+
 function openConfirmStartModal() {
     const name = document.getElementById('input-name').value.trim();
     if (!name || name.length < 2) {
-        alert('⚠️ 請先填寫您的「真實姓名」（至少 2 個字，請勿填寫綽號或留白）！');
+        showVerifyMismatchModal(
+            '小提醒：請先填寫真實姓名喔！',
+            '請填寫您的「真實姓名」（至少 2 個字，不要填寫綽號或留白），方便老師幫您登記訂正完成紀錄 💪'
+        );
         document.getElementById('input-name').focus();
         return;
     }
 
     if (!isWrongSelectionMatched()) {
         if (examConfig.scoreMode === 'split') {
-            alert(`⚠️ 成績與錯題扣分總和不符！\n\n您的成績為 ${currentStudent.score} 分（應扣 ${currentStudent.expectedLostPoints} 分），但目前圈選的錯題共扣 ${getSelectedLostPoints()} 分。\n請確實核對紙本考卷（1～${examConfig.splitCut}題每題${examConfig.splitP1}分、${examConfig.splitCut + 1}～${examConfig.totalQuestions}題每題${examConfig.splitP2}分）！`);
+            showVerifyMismatchModal(
+                '小提醒：錯題扣分還差一點點喔！',
+                `您輸入的分數是 ${currentStudent.score} 分（應扣 ${currentStudent.expectedLostPoints} 分），但目前圈選的錯題共扣 ${getSelectedLostPoints()} 分。請再對照一次紙本考卷：第 1～${examConfig.splitCut} 題每題 ${examConfig.splitP1} 分、第 ${examConfig.splitCut + 1}～${examConfig.totalQuestions} 題每題 ${examConfig.splitP2} 分，看看是不是多勾或少勾一題喔！`
+            );
         } else {
-            alert(`⚠️ 成績與錯題數不符！\n\n您的成績為 ${currentStudent.score} 分（應有 ${currentStudent.expectedWrongCount} 題錯題），但目前圈選了 ${currentStudent.wrongQuestionIds.length} 題。\n請確實核對紙本考卷！`);
+            showVerifyMismatchModal(
+                '小提醒：錯題題數還差一點點喔！',
+                `您輸入的分數是 ${currentStudent.score} 分（應有 ${currentStudent.expectedWrongCount} 題錯題），目前圈選了 ${currentStudent.wrongQuestionIds.length} 題，請再核對一次紙本考卷喔！`
+            );
         }
         return;
     }
 
     const cls = document.getElementById('select-class').value;
     const seat = document.getElementById('select-seat').value;
+    const failKey = `${cls}_${seat}`;
+    const tracker = verifyFailTracker[failKey] || { count: 0, lockUntil: 0 };
 
-    document.getElementById('confirm-unit-text').textContent = getUnitDisplayLabel(currentStudent.examId);
-    document.getElementById('confirm-identity-text').textContent = `${cls} 班 ${seat} 號 ${name}`;
-    document.getElementById('confirm-score-text').textContent = `${currentStudent.score} 分`;
-    document.getElementById('confirm-wrongs-text').textContent = currentStudent.wrongQuestionIds.length === 0
-        ? '🎉 0 題（100 分滿分全對！）'
-        : `第 ${currentStudent.wrongQuestionIds.join(', ')} 題（共 ${currentStudent.wrongQuestionIds.length} 題，合計扣 ${getSelectedLostPoints()} 分）`;
+    // 防猜分冷卻檢查（連錯 3 次溫和休息 60 秒）
+    if (Date.now() < tracker.lockUntil) {
+        const remain = Math.ceil((tracker.lockUntil - Date.now()) / 1000);
+        showVerifyMismatchModal(
+            '💛 先深呼吸休息一下，請找老師協助！',
+            `這個座號剛剛連續核對有 3 次小出入，為了保護每位同學的成績隱私，請稍等 ${remain} 秒再試，或直接舉手請老師幫您看一下紙本考卷喔～`
+        );
+        return;
+    }
 
-    document.getElementById('modal-confirm-start').classList.remove('hidden');
+    const showConfirmDialog = () => {
+        document.getElementById('confirm-unit-text').textContent = getUnitDisplayLabel(currentStudent.examId);
+        document.getElementById('confirm-identity-text').textContent = `${cls} 班 ${seat} 號 ${name}`;
+        document.getElementById('confirm-score-text').textContent = `${currentStudent.score} 分`;
+        document.getElementById('confirm-wrongs-text').textContent = currentStudent.wrongQuestionIds.length === 0
+            ? '🎉 0 題（100 分滿分全對！）'
+            : `第 ${currentStudent.wrongQuestionIds.join(', ')} 題（共 ${currentStudent.wrongQuestionIds.length} 題，合計扣 ${getSelectedLostPoints()} 分）`;
+        document.getElementById('modal-confirm-start').classList.remove('hidden');
+    };
+
+    // 若無 GAS 網址，直接開啟二次核對彈窗
+    if (!gasAppUrl) {
+        showConfirmDialog();
+        return;
+    }
+
+    const startBtn = document.getElementById('btn-start-correct');
+    const origBtnText = startBtn ? startBtn.textContent : '';
+    if (startBtn) {
+        startBtn.disabled = true;
+        startBtn.textContent = '🔍 正在核對資料，請稍候...';
+    }
+
+    let settled = false;
+    const restoreBtn = () => {
+        if (startBtn) {
+            startBtn.disabled = false;
+            startBtn.textContent = origBtnText || '核對資料並開始錯題訂正 🚀';
+        }
+    };
+
+    // 5 秒網路逾時容錯：若教室 Wi-Fi 慢不卡死學生
+    const timeoutGuard = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        restoreBtn();
+        showConfirmDialog();
+    }, 5000);
+
+    const vUrl = `${gasAppUrl}?action=verifyScore&examId=${encodeURIComponent(currentStudent.examId)}&class=${encodeURIComponent(cls)}&seat=${encodeURIComponent(seat)}&name=${encodeURIComponent(name)}&score=${encodeURIComponent(currentStudent.score)}`;
+    fetch(vUrl)
+        .then(res => res.json())
+        .then(data => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeoutGuard);
+            restoreBtn();
+
+            if (!data || data.ok !== false) {
+                verifyFailTracker[failKey] = { count: 0, lockUntil: 0 };
+                showConfirmDialog();
+                return;
+            }
+
+            if (data.reason === 'absent') {
+                showVerifyMismatchModal(
+                    '💛 補考或尚未登錄成績小提醒',
+                    '系統顯示這個座號本次目前為缺考或尚無分數紀錄。如果您已經拿到補考後的紙本考卷，請直接舉手找老師協助確認就可以開始訂正囉！'
+                );
+                return;
+            }
+
+            // 正向、不指責的溫馨誤登提醒（絕不洩漏真實分數或哪一欄錯誤）
+            tracker.count = (tracker.count || 0) + 1;
+            if (tracker.count >= 3) {
+                tracker.lockUntil = Date.now() + 60000;
+                tracker.count = 0;
+                verifyFailTracker[failKey] = tracker;
+                showVerifyMismatchModal(
+                    '💛 我們一起再核對一下紙本考卷吧！',
+                    '系統剛剛連續核對 3 次都跟登記紀錄有一點小出入喔！為了保護同學的成績隱私，請先稍等 60 秒，或直接舉手請老師幫您看一下紙本考卷上的座號與分數，老師馬上協助您～'
+                );
+            } else {
+                verifyFailTracker[failKey] = tracker;
+                showVerifyMismatchModal(
+                    '🌟 小提醒：輸入的資料與紀錄有一點小出入喔！',
+                    '系統核對到您輸入的「班級、座號、真實姓名或紙本成績」與老師登記的紀錄不太一樣，可能是剛剛不小心看錯行、手滑誤登或打錯字囉！別緊張，請深呼吸再對照一下手上的紙本考卷，重新確認後再輸入一次就可以囉 💪（如果檢查後還是覺得不同，歡迎隨時舉手找老師幫忙核對！）'
+                );
+            }
+        })
+        .catch(() => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeoutGuard);
+            restoreBtn();
+            showConfirmDialog();
+        });
 }
 
 function closeConfirmStartModal() {
@@ -478,6 +629,7 @@ function proceedToCorrection() {
     activeWrongIndex = 0;
     renderCorrectCircleNav();
     loadActiveQuestion();
+    saveCorrectionDraft();
 }
 
 function reportStartCorrectionToGAS() {
@@ -628,8 +780,10 @@ function startReadCooldown(qId) {
     const confirmBtn = document.getElementById('btn-confirm-single-correct');
     const state = correctedStatusMap[qId];
 
-    const coolSec = parseInt(localStorage.getItem('gas_cooldown_sec'));
-    const waitSec = isNaN(coolSec) ? 10 : coolSec;
+    const rawLocalCool = parseInt(localStorage.getItem('gas_cooldown_sec'));
+    const waitSec = (dispatchedCooldownSec !== null)
+        ? dispatchedCooldownSec
+        : (isNaN(rawLocalCool) ? 10 : rawLocalCool);
 
     if ((state && (state.cooledDown || state.done)) || waitSec <= 0) {
         secondsRemaining = 0;
@@ -702,6 +856,7 @@ function confirmCurrentQuestion() {
     correctedStatusMap[qId].done = true;
     correctedStatusMap[qId].paperChecked = true;
     correctedStatusMap[qId].userCore = '已完成紙本抄寫訂正';
+    saveCorrectionDraft();
 
     const allDone = currentStudent.wrongQuestionIds.every(id => correctedStatusMap[id].done);
 
@@ -914,10 +1069,11 @@ function finishAndReset(showCleanNotice = false) {
 }
 
 // ==========================================================================
-// 14.5 跑班平板車四重防護（40 分鐘超時自動清空 ＋ 點亮螢幕換人防呆門禁）
+// 14.5 跑班平板車四重防護（40 分鐘超時自動清空 ＋ 誤重整自動續寫 ＋ 點亮換人防呆門禁）
 // ==========================================================================
 const TABLET_SESSION_KEY = 'EXAM_REVIEW_STUDENT_SESSION';
 const TABLET_TS_KEY = 'EXAM_REVIEW_STUDENT_TS';
+const TABLET_DRAFT_KEY = 'EXAM_REVIEW_DRAFT_STATE';
 const TABLET_TIMEOUT_MINUTES = 40;
 
 function saveTabletStudentSession() {
@@ -932,11 +1088,64 @@ function saveTabletStudentSession() {
     } catch (e) {}
 }
 
+function saveCorrectionDraft() {
+    if (!currentStudent.name || !currentStudent.wrongQuestionIds.length) return;
+    try {
+        const draft = {
+            examId: currentStudent.examId,
+            className: currentStudent.className,
+            seat: currentStudent.seat,
+            name: currentStudent.name,
+            score: currentStudent.score,
+            expectedLostPoints: currentStudent.expectedLostPoints,
+            expectedWrongCount: currentStudent.expectedWrongCount,
+            wrongQuestionIds: currentStudent.wrongQuestionIds,
+            correctedStatusMap: correctedStatusMap,
+            activeWrongIndex: activeWrongIndex
+        };
+        localStorage.setItem(TABLET_DRAFT_KEY, JSON.stringify(draft));
+        localStorage.setItem(TABLET_TS_KEY, String(Date.now()));
+    } catch (e) {}
+}
+
 function clearTabletStudentSession() {
     try {
         localStorage.removeItem(TABLET_SESSION_KEY);
         localStorage.removeItem(TABLET_TS_KEY);
+        localStorage.removeItem(TABLET_DRAFT_KEY);
     } catch (e) {}
+}
+
+function restoreDraftIfPresent() {
+    try {
+        const raw = localStorage.getItem(TABLET_DRAFT_KEY);
+        if (!raw) return false;
+        const d = JSON.parse(raw);
+        if (!d || !d.name || !Array.isArray(d.wrongQuestionIds) || d.wrongQuestionIds.length === 0) return false;
+        // 若已經全部做完，不重複還原訂正卡
+        if (d.examId && d.examId !== currentStudent.examId) loadExamPreset(d.examId);
+        currentStudent.className = d.className || '701';
+        initSeatDropdown(currentStudent.className);
+        currentStudent.seat = d.seat || '01';
+        currentStudent.name = d.name;
+        currentStudent.score = d.score;
+        currentStudent.expectedLostPoints = d.expectedLostPoints;
+        currentStudent.expectedWrongCount = d.expectedWrongCount;
+        currentStudent.wrongQuestionIds = d.wrongQuestionIds;
+        correctedStatusMap = d.correctedStatusMap || {};
+        activeWrongIndex = Math.min(d.activeWrongIndex || 0, d.wrongQuestionIds.length - 1);
+
+        document.getElementById('card-login')?.classList.add('hidden');
+        document.getElementById('card-correct')?.classList.remove('hidden');
+        document.getElementById('tag-student').textContent = `${currentStudent.className}班 ${currentStudent.seat}號 ${currentStudent.name}`;
+        document.getElementById('tag-score').textContent = currentStudent.score;
+        renderCorrectCircleNav();
+        loadActiveQuestion();
+        prefetchStudentClassStats(currentStudent.examId, currentStudent.className);
+        return true;
+    } catch (e) {
+        return false;
+    }
 }
 
 function checkTabletSessionGuardrail() {
@@ -954,7 +1163,7 @@ function checkTabletSessionGuardrail() {
             return;
         }
 
-        // 40 分鐘內且有上一生殘留（上一位忘記按退出直接關螢幕）：跳出換人防呆門禁
+        // 40 分鐘內且有上一生殘留：跳出換人防呆門禁（若為同生誤重整，點續用會無縫恢復訂正進度！）
         const prev = JSON.parse(rawInfo);
         if (prev && prev.name) {
             const tagEl = document.getElementById('tablet-prev-student-tag');
@@ -973,9 +1182,13 @@ function confirmNewTabletStudent() {
 }
 
 function confirmSameTabletStudent() {
-    // 續用時刷新時間戳並關閉門禁
     try { localStorage.setItem(TABLET_TS_KEY, String(Date.now())); } catch (e) {}
     document.getElementById('modal-tablet-identity')?.classList.add('hidden');
+    // 若剛剛是誤觸重新整理停在登入頁，自動幫學生無縫接續剛才做到一半的錯題進度！
+    const correctCard = document.getElementById('card-correct');
+    if (correctCard && correctCard.classList.contains('hidden')) {
+        restoreDraftIfPresent();
+    }
 }
 
 // 學生重新點亮平板螢幕或切回分頁時，自動檢查是否超過 40 分鐘或換人
@@ -1086,11 +1299,12 @@ function onDashboardFilterChange() {
     refreshDashboardData();
 }
 
-// 初始化儀表板座號方格 (包含學生作答狀態 + 老師查核小圓圈徽章)
+// 初始化儀表板座號方格 (自動依班級實際人數建立，包含學生作答狀態 + 老師查核小圓圈徽章)
 function initDashboardMatrix() {
     const matrix = document.getElementById('dash-seats-matrix');
     matrix.innerHTML = '';
-    for (let i = 1; i <= classSize; i++) {
+    const activeTotal = getClassSizeFor(getActiveClassName());
+    for (let i = 1; i <= activeTotal; i++) {
         const val = String(i).padStart(2, '0');
         const box = document.createElement('div');
         box.className = 'seat-box';
@@ -1142,7 +1356,7 @@ function updateInspectionUI(seatVal) {
             badge.textContent = '';
         }
     }
-    document.getElementById('dash-inspected-count').textContent = `${inspectedSeatsSet.size} / ${classSize} 人`;
+    document.getElementById('dash-inspected-count').textContent = `${inspectedSeatsSet.size} / ${getClassSizeFor(getActiveClassName())} 人`;
 }
 
 function openStudentInspectModal(seatVal) {
@@ -1245,7 +1459,7 @@ function closeInspectModal() {
 // 更新儀表板統計與繳交率
 function updateDashboardStats(completedCount = 0) {
     lastDashboardCompletedCount = completedCount;
-    const total = classSize;
+    const total = getClassSizeFor(getActiveClassName());
     const absentCount = absentSeatsSet.size;
     const actualRequired = Math.max(1, total - absentCount);
     const subRate = Math.round((completedCount / actualRequired) * 100);
@@ -1261,7 +1475,7 @@ function updateDashboardStats(completedCount = 0) {
     const fill = document.getElementById('dash-progress-fill');
     if (fill) fill.style.width = `${Math.min(100, subRate)}%`;
 
-    for (let i = 1; i <= classSize; i++) {
+    for (let i = 1; i <= total; i++) {
         const val = String(i).padStart(2, '0');
         const box = document.getElementById(`matrix-seat-${val}`);
         if (!box) continue;
@@ -1496,15 +1710,34 @@ function updateQrModalExam() {
         loadExamPreset(selectedExam);
     }
 
-    // 確保無論從首頁或 dashboard.html 點投影，學生連結一律指向首頁 index（並附帶 &reset=1 平板車換班自動清空）
+    // 帶入教師設定之防秒退秒數 (&cool=X) 與平板車換班清空 (&reset=1)
+    const rawCool = parseInt(localStorage.getItem('gas_cooldown_sec'));
+    const coolSec = isNaN(rawCool) ? 10 : rawCool;
     const cleanUrl = window.location.href.split('?')[0].split('#')[0].replace(/dashboard\.html$/i, '');
-    const studentUrl = `${cleanUrl}?mode=student&exam=${encodeURIComponent(selectedExam)}&reset=1`;
+    const studentUrl = `${cleanUrl}?mode=student&exam=${encodeURIComponent(selectedExam)}&cool=${coolSec}&reset=1`;
 
-    const qrImg = document.getElementById('qr-code-img');
     const qrUrlInput = document.getElementById('qr-url-text');
-
     if (qrUrlInput) qrUrlInput.value = studentUrl;
-    if (qrImg) qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(studentUrl)}`;
+
+    // 優先使用離線本機 qrcode.min.js（0.01 秒出圖、校園網路絕不白圖！）
+    const canvasWrap = document.getElementById('qr-code-canvas-wrap');
+    const qrImg = document.getElementById('qr-code-img');
+    if (canvasWrap && typeof QRCode !== 'undefined') {
+        canvasWrap.innerHTML = '';
+        canvasWrap.classList.remove('hidden');
+        if (qrImg) qrImg.classList.add('hidden');
+        new QRCode(canvasWrap, {
+            text: studentUrl,
+            width: 220,
+            height: 220,
+            colorDark: '#0f172a',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
+        });
+    } else if (qrImg) {
+        qrImg.classList.remove('hidden');
+        qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(studentUrl)}`;
+    }
 }
 
 function closeQrModal() {
@@ -1938,4 +2171,140 @@ function renderStudentSummaryClassStats(examId, cls) {
     } else if (!prefetchedClassStatsCache[cacheKey]) {
         drawStats(null);
     }
+}
+
+// 訂正過程中隨時開啟「本班 11 格組距與班平均」彈窗（防下課打鐘前還沒抄到組距）
+function openQuickStatsModal() {
+    const examId = currentStudent.examId || '11501_2';
+    const cls = currentStudent.className || document.getElementById('select-class')?.value || '701';
+    const classLabelEl = document.getElementById('quick-stats-class-label');
+    const avgBadgeEl = document.getElementById('quick-stats-avg-badge');
+    const tableWrapEl = document.getElementById('quick-stats-table-wrap');
+    if (classLabelEl) classLabelEl.textContent = `${cls} 班`;
+
+    const drawQuick = (stats) => {
+        if (!tableWrapEl) return;
+        if (!stats || !stats.hasData) {
+            if (avgBadgeEl) avgBadgeEl.textContent = '班平均：尚未公告';
+            tableWrapEl.innerHTML = '<div class="student-stats-empty">📌 老師尚未線上公佈本班組距與平均，請依教室黑板公告抄寫至紙本考卷。</div>';
+            return;
+        }
+        if (avgBadgeEl) avgBadgeEl.textContent = stats.classAvg ? `班級平均：${stats.classAvg} 分` : '班級平均：依黑板公告';
+        const brk = stats.brackets || {};
+        const headerCells = BRACKET_FIELDS.map(f => `<th>${f.label}</th>`).join('');
+        const bodyCells = BRACKET_FIELDS.map(f => `<td>${brk[f.key] !== undefined && brk[f.key] !== '' ? brk[f.key] : 0}人</td>`).join('');
+        tableWrapEl.innerHTML = `
+            <div class="student-stats-table-scroll">
+                <table class="student-stats-table">
+                    <thead><tr>${headerCells}</tr></thead>
+                    <tbody><tr>${bodyCells}</tr></tbody>
+                </table>
+            </div>
+        `;
+    };
+
+    const cacheKey = `${examId}_${cls}`;
+    if (prefetchedClassStatsCache[cacheKey] && prefetchedClassStatsCache[cacheKey].hasData) {
+        drawQuick(prefetchedClassStatsCache[cacheKey]);
+    } else if (gasAppUrl) {
+        const url = `${gasAppUrl}?action=getClassStats&examId=${encodeURIComponent(examId)}&class=${encodeURIComponent(cls)}`;
+        fetch(url)
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.status === 'success') {
+                    if (data.classStats && data.classStats.hasData) {
+                        prefetchedClassStatsCache[cacheKey] = data.classStats;
+                    }
+                    drawQuick(data.classStats);
+                }
+            })
+            .catch(() => drawQuick(null));
+    } else {
+        drawQuick(null);
+    }
+
+    document.getElementById('modal-quick-stats')?.classList.remove('hidden');
+}
+
+function closeQuickStatsModal() {
+    document.getElementById('modal-quick-stats')?.classList.add('hidden');
+}
+
+// 教師後台：從學校成績單一鍵匯入私人隱藏核對庫（_成績核對庫，僅存老師私人試算表，絕不公開）
+function importVerifyRosterFromPaste() {
+    const raw = (document.getElementById('cfg-stats-paste')?.value || '').trim();
+    if (!raw) {
+        alert('請先將學校段考成績單（含座號、姓名、分數）複製貼上至上方文字框！');
+        return;
+    }
+
+    const clsMatch = raw.match(/\b(70[1-9]|710)\b/);
+    if (clsMatch) {
+        const clsSel = document.getElementById('cfg-stats-class');
+        if (clsSel) clsSel.value = clsMatch[1];
+    }
+
+    const examId = document.getElementById('cfg-dispatch-exam')?.value || currentStudent.examId || '11501_2';
+    const cls = document.getElementById('cfg-stats-class')?.value || '701';
+
+    const roster = [];
+    raw.split(/\r?\n/).forEach(line => {
+        const m = line.match(/^\s*0?(\d{1,2})\t+([^\t\r\n]+)\t*([\d.]*)/);
+        if (m) {
+            const seatNum = parseInt(m[1], 10);
+            const name = m[2].trim();
+            const scoreStr = m[3].trim();
+            if (seatNum >= 1 && seatNum <= 50 && name && !/學生|科目|編號/.test(name)) {
+                roster.push({
+                    seat: String(seatNum).padStart(2, '0'),
+                    name: name,
+                    score: scoreStr === '' ? '' : parseFloat(scoreStr)
+                });
+            }
+        }
+    });
+
+    if (roster.length === 0) {
+        alert('⚠️ 未偵測到「座號 / 姓名 / 分數」名單列，請確認是從學校 Excel 成績單完整複製貼上！');
+        return;
+    }
+
+    if (!gasAppUrl) {
+        alert('⚠️ 尚未設定 GAS 網址，無法匯入雲端隱藏核對庫。');
+        return;
+    }
+
+    const btn = document.getElementById('btn-import-verify-roster');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ 匯入中...';
+    }
+
+    fetch(gasAppUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            action: 'saveVerifyRoster',
+            examId: examId,
+            className: cls,
+            roster: roster
+        })
+    }).then(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '🔐 匯入隱藏成績核對庫';
+        }
+        const pasteEl = document.getElementById('cfg-stats-paste');
+        if (pasteEl) pasteEl.value = '';
+        const statusEl = document.getElementById('cfg-stats-status');
+        if (statusEl) statusEl.textContent = `🔐 已將 ${cls} 班（${roster.length} 位）存入私人隱藏核對庫（絕不對外顯示）！`;
+        alert(`🔐 已成功將 ${cls} 班共 ${roster.length} 筆紀錄存入您私人試算表的隱藏分頁「_成績核對庫」！\n\n• 網頁與 GitHub 完全不留存學生個資\n• 學生輸錯分數或姓名時將立即給予正向溫馨提醒重輸，絕不公佈真實分數！`);
+    }).catch(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '🔐 匯入隱藏成績核對庫';
+        }
+        alert('⚠️ 網路暫時異常，請稍後再試一次。');
+    });
 }

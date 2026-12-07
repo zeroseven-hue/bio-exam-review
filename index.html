@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>七年級生物段考錯題診斷與訂正系統</title>
-    <link rel="stylesheet" href="style.css?v=20261207a">
+    <link rel="stylesheet" href="style.css?v=20261207b">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style id="pinGatekeeperStyle">
@@ -230,7 +230,7 @@ html.pin-locked body > footer {
                     <div class="stage-grid-3">
                         <div class="form-group">
                             <label for="select-class">班級：</label>
-                            <select id="select-class">
+                            <select id="select-class" onchange="onStudentClassChange()">
                                 <option value="701">701 班</option>
                                 <option value="702">702 班</option>
                                 <option value="703">703 班</option>
@@ -309,6 +309,7 @@ html.pin-locked body > footer {
                         <span id="tag-student">701班 05號 王小明</span>
                         <span class="divider">|</span>
                         <span>成績：<strong id="tag-score">85</strong> 分</span>
+                        <button type="button" class="btn-quick-stats" onclick="openQuickStatsModal()" title="隨時查看本班 11 格組距與平均並抄寫於紙本">📊 本班組距與平均</button>
                         <button type="button" class="btn-reset-student" onclick="resetForNextStudent()" title="換下一位同學重新登入">🔄 換同學登入</button>
                     </div>
                     <div class="correct-progress">
@@ -525,10 +526,13 @@ html.pin-locked body > footer {
                     <!-- 一鍵貼上學校成績單自動辨識框 -->
                     <div class="paste-parser-box">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                            <label for="cfg-stats-paste" style="font-size:0.84rem; font-weight:800; color:#065f46;">📋 懶人工具：貼上學校成績單文字 → 自動辨識 11 格級距與平均（不留存個資）</label>
-                            <button type="button" onclick="parseSchoolReportText()" style="background:#059669; color:#fff; border:none; padding:4px 12px; border-radius:6px; font-size:0.8rem; font-weight:700; cursor:pointer;">✨ 一鍵自動填入</button>
+                            <label for="cfg-stats-paste" style="font-size:0.84rem; font-weight:800; color:#065f46;">📋 懶人工具：貼上學校成績單文字 → 一鍵辨識級距，或同步建立隱藏成績核對庫</label>
+                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                <button type="button" onclick="parseSchoolReportText()" style="background:#059669; color:#fff; border:none; padding:4px 11px; border-radius:6px; font-size:0.79rem; font-weight:700; cursor:pointer;">✨ 填入 11 格級距</button>
+                                <button id="btn-import-verify-roster" type="button" onclick="importVerifyRosterFromPaste()" style="background:#1e3a8a; color:#fff; border:none; padding:4px 11px; border-radius:6px; font-size:0.79rem; font-weight:700; cursor:pointer;">🔐 匯入隱藏成績核對庫</button>
+                            </div>
                         </div>
-                        <textarea id="cfg-stats-paste" placeholder="從學校成績 Excel 複製整張班級成績分佈與單科平均貼到這裡，再點右上方「✨ 一鍵自動填入」即可（辨識完自動清空文字框）..."></textarea>
+                        <textarea id="cfg-stats-paste" placeholder="從學校成績 Excel 複製整張班級成績單貼到這裡：按「✨ 填入 11 格級距」自動填組距；按「🔐 匯入隱藏成績核對庫」將學生正確成績存入您的私人隱藏試算表分頁供盲驗（完成後自動清空文字框，絕不外洩個資）..."></textarea>
                     </div>
 
                     <div class="form-grid">
@@ -869,7 +873,8 @@ html.pin-locked body > footer {
                 </select>
             </div>
             <div class="qr-image-wrap">
-                <img id="qr-code-img" src="" alt="訂正系統 QR Code" class="qr-img">
+                <div id="qr-code-canvas-wrap" style="display:flex; justify-content:center; align-items:center; min-height:230px; padding:8px; background:#fff; border-radius:12px;"></div>
+                <img id="qr-code-img" src="" alt="訂正系統 QR Code" class="qr-img hidden">
             </div>
             <div class="qr-url-box">
                 <input type="text" id="qr-url-text" readonly>
@@ -907,9 +912,51 @@ html.pin-locked body > footer {
         </div>
     </div>
 
-    <!-- 載入題庫與邏輯程式 -->
-    <script src="exam_data/presets.js?v=20261207a"></script>
-    <script src="app.js?v=20261207a"></script>
+    <!-- ==========================================
+         彈窗 5：學生正向溫馨核對提醒彈窗（絕不公佈真實分數，鼓勵重新核對紙本）
+         ========================================== -->
+    <div id="modal-verify-mismatch" class="modal-overlay hidden" style="z-index:999997;">
+        <div class="modal-card mini-card" style="max-width:450px;">
+            <div style="font-size:3rem; margin-bottom:8px;">🌟</div>
+            <h2 id="verify-mismatch-title" style="color:#1e3a8a; margin-bottom:10px;">小提醒：資料有一點小出入喔！</h2>
+            <div id="verify-mismatch-msg" class="positive-tip-box">
+                系統核對到您輸入的「班級、座號、姓名或紙本成績」與紀錄不太一樣，可能是剛剛不小心看錯行或手滑誤登囉！請深呼吸再對照一下紙本考卷，重新確認後輸入一次就可以囉 💪
+            </div>
+            <button type="button" class="btn-primary full-width" onclick="closeVerifyMismatchModal()">
+                👌 好的，我再核對一次紙本考卷
+            </button>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         彈窗 6：訂正過程中隨時查看「本班 11 格組距與班平均」（防打鐘還沒抄到組距）
+         ========================================== -->
+    <div id="modal-quick-stats" class="modal-overlay hidden" style="z-index:999996;">
+        <div class="modal-card summary-card" style="max-width:680px;">
+            <div class="summary-top">
+                <span class="success-icon">📊</span>
+                <h2><span id="quick-stats-class-label">本班</span>段考成績組距與班級平均</h2>
+                <p class="summary-sub">請將下方組距與班平均抄寫至紙本考卷抬頭空白處，抄完後可關閉繼續訂正喔！</p>
+            </div>
+            <div class="student-stats-box">
+                <div class="student-stats-header">
+                    <div class="student-stats-title">📊 班級成績分佈（官方 11 格級距）：</div>
+                    <div id="quick-stats-avg-badge" class="student-stats-avg-badge">班平均：載入中...</div>
+                </div>
+                <div id="quick-stats-table-wrap">
+                    <div class="student-stats-empty">⏳ 正在載入本班組距與平均...</div>
+                </div>
+            </div>
+            <button type="button" class="btn-primary full-width" onclick="closeQuickStatsModal()">
+                ✅ 我看完了，回到訂正畫面
+            </button>
+        </div>
+    </div>
+
+    <!-- 載入離線 QR 產生器、題庫與邏輯程式 -->
+    <script src="qrcode.min.js"></script>
+    <script src="exam_data/presets.js?v=20261207b"></script>
+    <script src="app.js?v=20261207b"></script>
 
 <!-- 版權與研發宣告頁尾 -->
 <footer class="platform-copyright-footer" style="margin-top: 50px; padding: 26px 16px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.88rem; border-top: 1px dashed rgba(100, 116, 139, 0.25); line-height: 1.8;">

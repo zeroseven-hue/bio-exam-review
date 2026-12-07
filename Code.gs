@@ -15,6 +15,7 @@
  */
 
 var META_SHEET_NAME = "_班級設定";
+var VERIFY_SHEET_NAME = "_成績核對庫";
 var HEADERS = [
   "提交時間",
   "座號",
@@ -240,6 +241,21 @@ function doPost(e) {
       });
     }
 
+    // ----------------------------------------------------------
+    // D. 教師匯入各班私人成績核對庫（自動隱藏分頁 _成績核對庫，絕不對外顯示分數）
+    // ----------------------------------------------------------
+    if (action === "saveVerifyRoster") {
+      var vExamId = String(contents.examId || "11501_2").trim();
+      var vClass = String(contents.className || "701").trim();
+      var roster = Array.isArray(contents.roster) ? contents.roster : [];
+      var savedCount = saveVerifyRosterData(vExamId, vClass, roster);
+      return responseJSON({
+        status: "success",
+        message: "已更新 " + vClass + " 班隱藏核對庫（共 " + savedCount + " 筆）",
+        count: savedCount
+      });
+    }
+
     return responseJSON({ status: "error", message: "未知的 action: " + action });
   } catch (err) {
     return responseJSON({ status: "error", message: err.toString() });
@@ -262,7 +278,7 @@ function doGet(e) {
 
     var meta = getClassMeta(examId, className);
 
-    // 學生端專用安全端點：只回傳統計組距與班平均，零個資外洩風險
+    // 學生端專用安全端點 1：只回傳統計組距與班平均，零個資外洩風險
     if (action === "getClassStats") {
       return responseJSON({
         status: "success",
@@ -270,6 +286,15 @@ function doGet(e) {
         className: className,
         classStats: meta.classStats
       });
+    }
+
+    // 學生端專用安全端點 2：零洩漏雲端盲驗（只回傳 ok: true/false，永遠不吐出任何真實分數或姓名！）
+    if (action === "verifyScore") {
+      var vSeat = normalizeSeat(params.seat);
+      var vName = String(params.name || "").replace(/\s+/g, "").trim();
+      var vScore = parseFloat(params.score);
+      var checkResult = verifyStudentScoreBlind(examId, className, vSeat, vName, vScore);
+      return responseJSON(checkResult);
     }
 
     var sheetName = examId + "_" + className + "班";
@@ -579,7 +604,8 @@ function formatAllSheets() {
   var count = 0;
 
   for (var i = 0; i < sheets.length; i++) {
-    if (sheets[i].getName() === META_SHEET_NAME) continue;
+    var sName = sheets[i].getName();
+    if (sName === META_SHEET_NAME || sName === VERIFY_SHEET_NAME) continue;
     ensureExamHeaders(sheets[i]);
     formatExamSheet(sheets[i]);
     count++;
@@ -607,7 +633,7 @@ function sortActiveSheetBySeat() {
  * 🌟 核心美化函數：科技藍調風格、斑馬交替紋、精準欄寬（9 欄版）
  */
 function formatExamSheet(sheet) {
-  if (!sheet || sheet.getName() === META_SHEET_NAME) return;
+  if (!sheet || sheet.getName() === META_SHEET_NAME || sheet.getName() === VERIFY_SHEET_NAME) return;
 
   ensureExamHeaders(sheet);
   var lastRow = Math.max(sheet.getLastRow(), 2);
@@ -675,4 +701,119 @@ function formatExamSheet(sheet) {
 function responseJSON(data) {
   return ContentService.createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * ==========================================================================
+ * 🔐 隱藏分頁 _成績核對庫（僅存在老師私人試算表，自動隱藏工作表、絕不公開任何成績）
+ * 欄位：1. 考次_班級_座號 | 2. 考次_班級 | 3. 座號 | 4. 真實姓名 | 5. 紙本成績(空=缺考) | 6. 更新時間
+ * ==========================================================================
+ */
+function getOrCreateVerifySheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(VERIFY_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(VERIFY_SHEET_NAME);
+    sheet.appendRow(["考次_班級_座號", "考次_班級", "座號", "真實姓名", "正確成績", "最後更新時間"]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, 6)
+      .setBackground("#475569")
+      .setFontColor("#FFFFFF")
+      .setFontWeight("bold");
+    try { sheet.hideSheet(); } catch (e) {}
+  }
+  return sheet;
+}
+
+function saveVerifyRosterData(examId, className, roster) {
+  var sheet = getOrCreateVerifySheet();
+  var classKey = examId + "_" + className;
+  var data = sheet.getDataRange().getValues();
+  var keepRows = [];
+  if (data.length > 0) keepRows.push(data[0]);
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][1]).trim() !== classKey) {
+      keepRows.push(data[i]);
+    }
+  }
+
+  var now = new Date();
+  var added = 0;
+  roster.forEach(function(item) {
+    var seat = normalizeSeat(item.seat);
+    var name = String(item.name || "").replace(/\s+/g, "").trim();
+    if (!name) return;
+    var scoreVal = (item.score === "" || item.score === null || item.score === undefined || isNaN(parseFloat(item.score)))
+      ? ""
+      : parseFloat(item.score);
+    keepRows.push([
+      classKey + "_" + seat,
+      classKey,
+      "'" + seat,
+      name,
+      scoreVal,
+      now
+    ]);
+    added++;
+  });
+
+  sheet.clearContents();
+  if (keepRows.length > 0) {
+    sheet.getRange(1, 1, keepRows.length, 6).setValues(keepRows);
+  }
+  try { sheet.hideSheet(); } catch (e) {}
+  return added;
+}
+
+function verifyStudentScoreBlind(examId, className, seat, name, score) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(VERIFY_SHEET_NAME);
+  // 若老師尚未建立核對庫，自動放行不卡課
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return { status: "success", ok: true, mode: "open" };
+  }
+
+  var classKey = examId + "_" + className;
+  var targetKey = classKey + "_" + seat;
+  var data = sheet.getDataRange().getValues();
+  var classHasRoster = false;
+  var matchedRow = null;
+
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][1]).trim() === classKey) {
+      classHasRoster = true;
+      if (String(data[i][0]).trim() === targetKey) {
+        matchedRow = data[i];
+        break;
+      }
+    }
+  }
+
+  // 若該班級老師尚未匯入核對庫，自動放行不卡課
+  if (!classHasRoster) {
+    return { status: "success", ok: true, mode: "open" };
+  }
+
+  // 找不到該座號（例如超額座號）
+  if (!matchedRow) {
+    return { status: "success", ok: false, reason: "mismatch" };
+  }
+
+  var expectedName = String(matchedRow[3] || "").replace(/\s+/g, "").trim();
+  var rawExpectedScore = matchedRow[4];
+
+  // 缺考或尚無分數紀錄
+  if (rawExpectedScore === "" || rawExpectedScore === null || rawExpectedScore === undefined) {
+    return { status: "success", ok: false, reason: "absent" };
+  }
+
+  var expectedScore = parseFloat(rawExpectedScore);
+  var nameMatches = (expectedName === name);
+  var scoreMatches = (!isNaN(score) && !isNaN(expectedScore) && Math.abs(expectedScore - score) < 0.01);
+
+  if (nameMatches && scoreMatches) {
+    return { status: "success", ok: true, mode: "verified" };
+  }
+  // 零洩漏原則：無論姓名或分數不符，統一只回傳 mismatch，絕不洩漏哪一項錯或真實分數！
+  return { status: "success", ok: false, reason: "mismatch" };
 }
