@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>七年級生物段考錯題診斷與訂正系統</title>
-    <link rel="stylesheet" href="style.css?v=20261206f">
+    <link rel="stylesheet" href="style.css?v=20261207a">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style id="pinGatekeeperStyle">
@@ -212,7 +212,7 @@ html.pin-locked body > footer {
                 <div class="unit-dispatch-banner">
                     <div class="unit-dispatch-left">
                         <span class="unit-dispatch-label">📌 本次訂正單元：</span>
-                        <span id="student-exam-locked-text" class="unit-dispatch-name">11501_七上第二次定期評量 (40題/2.5分)</span>
+                        <span id="student-exam-locked-text" class="unit-dispatch-name">11501_七上第二次定期評量 (40題｜1-20題2分、21-40題3分)</span>
                     </div>
                     <span class="unit-lock-chip">🔒 老師指定單元</span>
                 </div>
@@ -277,8 +277,8 @@ html.pin-locked body > footer {
                         <div class="bubble-title-bar">
                             <h3>🔴 請依紙本考卷點選您的【錯題】（點選後變紅色）：</h3>
                             <div class="bubble-stats">
-                                應選錯題：<span id="target-wrong-count" class="badge badge-warn">0</span> 題 ｜ 
-                                目前已圈選：<span id="current-wrong-count" class="badge badge-info">0</span> 題
+                                應核對：<span id="target-wrong-count" class="badge badge-warn">0</span> ｜ 
+                                目前已圈選：<span id="current-wrong-count" class="badge badge-info">0</span>
                             </div>
                         </div>
                         <div id="palette-grid" class="palette-grid">
@@ -501,8 +501,8 @@ html.pin-locked body > footer {
                         <div class="form-group full-width">
                             <label for="cfg-dispatch-exam">本次學生要訂正的單元：</label>
                             <select id="cfg-dispatch-exam" onchange="onTeacherUnitSelectChange()">
-                                <option value="11501_2">11501_七上第二次定期評量 (40題/2.5分)</option>
-                                <option value="11501_1">11501_七上第一次定期評量 (45題/100分)</option>
+                                <option value="11501_2">11501_七上第二次定期評量 (40題｜1-20題2分、21-40題3分)</option>
+                                <option value="11501_1">11501_七上第一次定期評量 (45題｜前10題3分、後35題2分)</option>
                                 <option value="11501_3">11501_七上第三次定期評量 (預設40題)</option>
                             </select>
                             <p class="hint-text">選好單元後，點下方按鈕投影 QR Code 給學生掃描，學生畫面將鎖定該單元不可下拉更改。</p>
@@ -516,7 +516,17 @@ html.pin-locked body > footer {
                 <!-- 1.5 各班段考組距與班級平均設定專區（雲端發佈給學生抄寫於考卷） -->
                 <div class="settings-box" style="background:#f0fdf4; border-color:#86efac;">
                     <h3 class="box-sub-title" style="color:#065f46;">📊 步驟 B：輸入各班段考「組距」與「班級平均」（發佈給學生抄寫於考卷）</h3>
-                    <p class="hint-text" style="margin-bottom:12px;">老師輸入後按「儲存並發佈」，該班學生完成訂正後的結算單就會自動顯示本班組距與班平均，並提醒學生抄寫至考卷、訂正與給家長簽名。</p>
+                    <p class="hint-text" style="margin-bottom:10px;">完整對齊學校段考成績單 11 格官方級距！可直接貼上學校成績單文字一鍵辨識，或手動微調後按發佈。</p>
+
+                    <!-- 一鍵貼上學校成績單自動辨識框 -->
+                    <div class="paste-parser-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <label for="cfg-stats-paste" style="font-size:0.84rem; font-weight:800; color:#065f46;">📋 懶人工具：貼上學校成績單文字 → 自動辨識 11 格級距與平均（不留存個資）</label>
+                            <button type="button" onclick="parseSchoolReportText()" style="background:#059669; color:#fff; border:none; padding:4px 12px; border-radius:6px; font-size:0.8rem; font-weight:700; cursor:pointer;">✨ 一鍵自動填入</button>
+                        </div>
+                        <textarea id="cfg-stats-paste" placeholder="從學校成績 Excel 複製整張班級成績分佈與單科平均貼到這裡，再點右上方「✨ 一鍵自動填入」即可（辨識完自動清空文字框）..."></textarea>
+                    </div>
+
                     <div class="form-grid">
                         <div class="form-group">
                             <label for="cfg-stats-class">選擇設定班級：</label>
@@ -534,9 +544,9 @@ html.pin-locked body > footer {
                             </select>
                         </div>
                         <div class="form-group">
-                            <label for="cfg-stats-avg">本班段考平均分數：</label>
+                            <label for="cfg-stats-avg">本班單科平均分數：</label>
                             <div class="score-input-wrap">
-                                <input type="number" id="cfg-stats-avg" placeholder="例如：76.5" min="0" max="100" step="0.1">
+                                <input type="number" id="cfg-stats-avg" placeholder="例如：54.69" min="0" max="100" step="0.01">
                                 <span class="unit">分</span>
                             </div>
                         </div>
@@ -548,31 +558,43 @@ html.pin-locked body > footer {
                             <div class="bracket-input-row"><input type="number" id="brk-100" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                         <div class="bracket-input-item">
-                            <label for="brk-90">90～99 分</label>
+                            <label for="brk-90">90-99</label>
                             <div class="bracket-input-row"><input type="number" id="brk-90" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                         <div class="bracket-input-item">
-                            <label for="brk-80">80～89 分</label>
+                            <label for="brk-80">80-89</label>
                             <div class="bracket-input-row"><input type="number" id="brk-80" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                         <div class="bracket-input-item">
-                            <label for="brk-70">70～79 分</label>
+                            <label for="brk-70">70-79</label>
                             <div class="bracket-input-row"><input type="number" id="brk-70" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                         <div class="bracket-input-item">
-                            <label for="brk-60">60～69 分</label>
+                            <label for="brk-60">60-69</label>
                             <div class="bracket-input-row"><input type="number" id="brk-60" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                         <div class="bracket-input-item">
-                            <label for="brk-50">50～59 分</label>
+                            <label for="brk-50">50-59</label>
                             <div class="bracket-input-row"><input type="number" id="brk-50" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                         <div class="bracket-input-item">
-                            <label for="brk-40">40～49 分</label>
+                            <label for="brk-40">40-49</label>
                             <div class="bracket-input-row"><input type="number" id="brk-40" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                         <div class="bracket-input-item">
-                            <label for="brk-0">39 分以下</label>
+                            <label for="brk-30">30-39</label>
+                            <div class="bracket-input-row"><input type="number" id="brk-30" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
+                        </div>
+                        <div class="bracket-input-item">
+                            <label for="brk-20">20-29</label>
+                            <div class="bracket-input-row"><input type="number" id="brk-20" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
+                        </div>
+                        <div class="bracket-input-item">
+                            <label for="brk-10">10-19</label>
+                            <div class="bracket-input-row"><input type="number" id="brk-10" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
+                        </div>
+                        <div class="bracket-input-item">
+                            <label for="brk-0">10 以下</label>
                             <div class="bracket-input-row"><input type="number" id="brk-0" min="0" max="60" placeholder="0" oninput="updateBracketSumUI()"><span>人</span></div>
                         </div>
                     </div>
@@ -837,8 +859,8 @@ html.pin-locked body > footer {
             <div style="margin:12px 0 14px; text-align:left; background:#eff6ff; border:1.5px solid #93c5fd; border-radius:12px; padding:10px 12px;">
                 <label for="qr-dispatch-exam" style="display:block; font-size:0.84rem; font-weight:700; color:#1e3a8a; margin-bottom:6px;">📌 老師指定派發之單元：</label>
                 <select id="qr-dispatch-exam" onchange="updateQrModalExam()" style="width:100%; padding:8px 10px; border:1.5px solid #3b82f6; border-radius:8px; font-weight:700; color:#1e3a8a; background:#fff; font-size:0.92rem;">
-                    <option value="11501_2">11501_七上第二次定期評量 (40題/2.5分)</option>
-                    <option value="11501_1">11501_七上第一次定期評量 (45題/100分)</option>
+                    <option value="11501_2">11501_七上第二次定期評量 (40題｜1-20題2分、21-40題3分)</option>
+                    <option value="11501_1">11501_七上第一次定期評量 (45題｜前10題3分、後35題2分)</option>
                     <option value="11501_3">11501_七上第三次定期評量 (預設40題)</option>
                 </select>
             </div>
@@ -882,8 +904,8 @@ html.pin-locked body > footer {
     </div>
 
     <!-- 載入題庫與邏輯程式 -->
-    <script src="exam_data/presets.js?v=20261206g"></script>
-    <script src="app.js?v=20261206g"></script>
+    <script src="exam_data/presets.js?v=20261207a"></script>
+    <script src="app.js?v=20261207a"></script>
 
 <!-- 版權與研發宣告頁尾 -->
 <footer class="platform-copyright-footer" style="margin-top: 50px; padding: 26px 16px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.88rem; border-top: 1px dashed rgba(100, 116, 139, 0.25); line-height: 1.8;">

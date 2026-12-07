@@ -101,7 +101,10 @@ window.EXAM_PRESETS = {
     "examId": "11501_2",
     "examTitle": "115學年度第1學期 七年級生物 第二次定期評量",
     "totalQuestions": 40,
-    "defaultScorePerQ": 2.5,
+    "scoreMode": "split",
+    "splitCut": 20,
+    "splitP1": 2,
+    "splitP2": 3,
     "questions": [
       {
         "id": 1,

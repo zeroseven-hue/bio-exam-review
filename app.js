@@ -46,14 +46,14 @@ let lastDashboardCompletedCount = 0;
 let dashboardPollTimer = null; // 儀表板 15 秒自動刷新計時器
 let isAvgHidden = false; // 大螢幕班平均隱私遮蔽開關
 
-// 教師自訂題數與配分規格 (可從 localStorage 載入)
+// 教師自訂題數與配分規格 (預設對齊 11501_2：1~20題每題2分、21~40題每題3分)
 let examConfig = {
     totalQuestions: parseInt(localStorage.getItem('cfg_total_q')) || 40,
-    scoreMode: localStorage.getItem('cfg_score_mode') || 'equal', // 'equal' | 'split'
+    scoreMode: localStorage.getItem('cfg_score_mode') || 'split', // 'equal' | 'split'
     scorePerQ: parseFloat(localStorage.getItem('cfg_score_per_q')) || 2.5,
-    splitCut: parseInt(localStorage.getItem('cfg_split_cut')) || 10,
-    splitP1: parseFloat(localStorage.getItem('cfg_split_p1')) || 3.0,
-    splitP2: parseFloat(localStorage.getItem('cfg_split_p2')) || 2.0
+    splitCut: parseInt(localStorage.getItem('cfg_split_cut')) || 20,
+    splitP1: parseFloat(localStorage.getItem('cfg_split_p1')) || 2.0,
+    splitP2: parseFloat(localStorage.getItem('cfg_split_p2')) || 3.0
 };
 
 // 檢查是否為學生模式 (URL 帶 ?mode=student 或純平板掃描)
@@ -179,7 +179,12 @@ function loadExamPreset(examKey) {
     if (window.EXAM_PRESETS && window.EXAM_PRESETS[examKey]) {
         currentExamData = window.EXAM_PRESETS[examKey];
         if (currentExamData.totalQuestions) examConfig.totalQuestions = currentExamData.totalQuestions;
-        if (currentExamData.defaultScorePerQ) {
+        if (currentExamData.scoreMode === 'split') {
+            examConfig.scoreMode = 'split';
+            examConfig.splitCut = currentExamData.splitCut || 20;
+            examConfig.splitP1 = currentExamData.splitP1 || 2;
+            examConfig.splitP2 = currentExamData.splitP2 || 3;
+        } else if (currentExamData.defaultScorePerQ) {
             examConfig.scoreMode = 'equal';
             examConfig.scorePerQ = currentExamData.defaultScorePerQ;
         }
@@ -188,6 +193,23 @@ function loadExamPreset(examKey) {
     } else {
         renderPaletteGrid();
     }
+}
+
+// 取得單題配分（支援均分制與分段配分制）
+function getQuestionPoints(qId) {
+    if (examConfig.scoreMode === 'split') {
+        return (qId <= examConfig.splitCut) ? (examConfig.splitP1 || 2) : (examConfig.splitP2 || 3);
+    }
+    return examConfig.scorePerQ || 2.5;
+}
+
+// 計算目前已圈選錯題之扣分總和
+function getSelectedLostPoints() {
+    let sum = 0;
+    currentStudent.wrongQuestionIds.forEach(qId => {
+        sum += getQuestionPoints(qId);
+    });
+    return Math.round(sum * 10) / 10;
 }
 
 function onTeacherUnitSelectChange() {
@@ -210,24 +232,44 @@ function onExamChange() {
     loadExamPreset(key);
 }
 
-// 3. 動態渲染登入頁的「題號小圓圈盤」
+// 3. 動態渲染登入頁的「題號小圓圈盤」（分段配分時清楚標示前段／後段每題配分）
 function renderPaletteGrid() {
     const grid = document.getElementById('palette-grid');
     grid.innerHTML = '';
-    
+
     const count = examConfig.totalQuestions || 40;
+    const isSplit = examConfig.scoreMode === 'split' && examConfig.splitCut > 0 && examConfig.splitCut < count;
+
+    const addSectionLabel = (text) => {
+        const lbl = document.createElement('div');
+        lbl.className = 'palette-section-divider';
+        lbl.textContent = text;
+        grid.appendChild(lbl);
+    };
+
+    if (isSplit) {
+        addSectionLabel(`🔹 第 1 ～ ${examConfig.splitCut} 題（每題 ${examConfig.splitP1} 分）`);
+    }
+
     for (let i = 1; i <= count; i++) {
+        if (isSplit && i === examConfig.splitCut + 1) {
+            addSectionLabel(`🔸 第 ${examConfig.splitCut + 1} ～ ${count} 題（每題 ${examConfig.splitP2} 分）`);
+        }
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'bubble-btn';
+        if (currentStudent.wrongQuestionIds.includes(i)) {
+            btn.classList.add('wrong-selected');
+        }
         btn.id = `bubble-${i}`;
         btn.textContent = i;
+        btn.title = `第 ${i} 題（每題 ${getQuestionPoints(i)} 分）`;
         btn.onclick = () => toggleWrongBubble(i);
         grid.appendChild(btn);
     }
 }
 
-// 4. 成績輸入監聽與應錯題數計算防呆
+// 4. 成績輸入監聽與應扣分／應錯題精算防呆（完美支援均分制與 1-20題2分／21-40題3分 分段制）
 function onScoreInput() {
     const scoreVal = parseFloat(document.getElementById('input-score').value);
     const bubbleSection = document.getElementById('bubble-section');
@@ -244,26 +286,25 @@ function onScoreInput() {
 
     bubbleSection.classList.remove('hidden');
     const lostPoints = Math.round((100 - scoreVal) * 10) / 10;
-    let expectedWrong = 0;
+    currentStudent.score = scoreVal;
+    currentStudent.expectedLostPoints = lostPoints;
 
     if (examConfig.scoreMode === 'equal') {
         const p = examConfig.scorePerQ || 2.5;
-        expectedWrong = Math.round(lostPoints / p);
+        const expectedWrong = Math.round(lostPoints / p);
+        currentStudent.expectedWrongCount = expectedWrong;
         hintText.textContent = `全卷 ${examConfig.totalQuestions} 題均分制（${p}分/題）：扣除 ${lostPoints} 分，系統精算應有「${expectedWrong} 題」錯題。`;
+        if (targetWrongEl) targetWrongEl.textContent = `${expectedWrong} 題`;
     } else {
         const cut = examConfig.splitCut;
         const p1 = examConfig.splitP1;
         const p2 = examConfig.splitP2;
-        expectedWrong = Math.round(lostPoints / p2);
-        hintText.textContent = `分段配分制（前${cut}題${p1}分，其餘${p2}分）：扣除 ${lostPoints} 分，估計約有「${expectedWrong} 題」錯題。`;
+        currentStudent.expectedWrongCount = (lostPoints === 0) ? 0 : -1; // 分段制以精準「應扣總分」核對
+        hintText.textContent = `分段配分制（第 1～${cut} 題每題 ${p1} 分，第 ${cut + 1}～${examConfig.totalQuestions} 題每題 ${p2} 分）：您考 ${scoreVal} 分，應扣總分為「${lostPoints} 分」。`;
+        if (targetWrongEl) targetWrongEl.textContent = `扣 ${lostPoints} 分`;
     }
 
-    currentStudent.score = scoreVal;
-    currentStudent.expectedWrongCount = expectedWrong;
-
-    targetWrongEl.textContent = expectedWrong;
     hintText.style.color = '#1E3A8A';
-
     updateWrongCountUI();
 }
 
@@ -284,17 +325,63 @@ function toggleWrongBubble(qId) {
     updateWrongCountUI();
 }
 
+function isWrongSelectionMatched() {
+    const lostPoints = currentStudent.expectedLostPoints !== undefined
+        ? currentStudent.expectedLostPoints
+        : Math.round((100 - currentStudent.score) * 10) / 10;
+
+    if (examConfig.scoreMode === 'split') {
+        const selectedLost = getSelectedLostPoints();
+        return Math.round(selectedLost * 10) === Math.round(lostPoints * 10);
+    }
+    return currentStudent.wrongQuestionIds.length === currentStudent.expectedWrongCount;
+}
+
 function updateWrongCountUI() {
     const curCount = currentStudent.wrongQuestionIds.length;
-    const expected = currentStudent.expectedWrongCount;
     const curEl = document.getElementById('current-wrong-count');
     const btn = document.getElementById('btn-start-correct');
     const diffEl = document.getElementById('wrong-diff-hint');
 
-    curEl.textContent = curCount;
+    if (examConfig.scoreMode === 'split') {
+        const targetLost = currentStudent.expectedLostPoints || 0;
+        const selectedLost = getSelectedLostPoints();
+        const diffPts = Math.round((targetLost - selectedLost) * 10) / 10;
+
+        if (curEl) curEl.textContent = `扣 ${selectedLost} 分（${curCount} 題）`;
+
+        if (diffPts === 0) {
+            if (curEl) curEl.className = 'badge badge-warn';
+            btn.disabled = false;
+            if (diffEl) {
+                diffEl.className = 'wrong-diff-hint matched';
+                diffEl.textContent = targetLost === 0
+                    ? '🎉 您本次 100 分滿分全對！請點擊下方按鈕核對資料並完成雲端登錄！'
+                    : `✅ 扣分剛好等於 ${targetLost} 分（共圈選 ${curCount} 題，100 − ${targetLost} = ${currentStudent.score} 分），可以開始訂正！`;
+            }
+        } else if (diffPts > 0) {
+            if (curEl) curEl.className = 'badge badge-danger';
+            btn.disabled = true;
+            if (diffEl) {
+                diffEl.className = 'wrong-diff-hint';
+                diffEl.textContent = `還差 ${diffPts} 分未圈選（1～${examConfig.splitCut} 題每題 ${examConfig.splitP1} 分、${examConfig.splitCut + 1}～${examConfig.totalQuestions} 題每題 ${examConfig.splitP2} 分）`;
+            }
+        } else {
+            if (curEl) curEl.className = 'badge badge-danger';
+            btn.disabled = true;
+            if (diffEl) {
+                diffEl.className = 'wrong-diff-hint exceeded';
+                diffEl.textContent = `多扣了 ${Math.abs(diffPts)} 分！請再點一次多選的紅色圓圈取消`;
+            }
+        }
+        return;
+    }
+
+    const expected = currentStudent.expectedWrongCount;
+    if (curEl) curEl.textContent = `${curCount} 題`;
 
     if (curCount === expected) {
-        curEl.className = 'badge badge-warn';
+        if (curEl) curEl.className = 'badge badge-warn';
         btn.disabled = false;
         if (diffEl) {
             diffEl.className = 'wrong-diff-hint matched';
@@ -303,14 +390,14 @@ function updateWrongCountUI() {
                 : `✅ 錯題題數剛好吻合（共 ${expected} 題），請點擊下方按鈕核對資料！`;
         }
     } else if (curCount < expected) {
-        curEl.className = 'badge badge-danger';
+        if (curEl) curEl.className = 'badge badge-danger';
         btn.disabled = true;
         if (diffEl) {
             diffEl.className = 'wrong-diff-hint';
             diffEl.textContent = `還差 ${expected - curCount} 題未選（請對照紙本考卷繼續點選錯題題號）`;
         }
     } else {
-        curEl.className = 'badge badge-danger';
+        if (curEl) curEl.className = 'badge badge-danger';
         btn.disabled = true;
         if (diffEl) {
             diffEl.className = 'wrong-diff-hint exceeded';
@@ -328,8 +415,12 @@ function openConfirmStartModal() {
         return;
     }
 
-    if (currentStudent.wrongQuestionIds.length !== currentStudent.expectedWrongCount) {
-        alert(`⚠️ 成績與錯題數不符！\n\n您的成績為 ${currentStudent.score} 分（應有 ${currentStudent.expectedWrongCount} 題錯題），但目前圈選了 ${currentStudent.wrongQuestionIds.length} 題。\n請確實核對紙本考卷！`);
+    if (!isWrongSelectionMatched()) {
+        if (examConfig.scoreMode === 'split') {
+            alert(`⚠️ 成績與錯題扣分總和不符！\n\n您的成績為 ${currentStudent.score} 分（應扣 ${currentStudent.expectedLostPoints} 分），但目前圈選的錯題共扣 ${getSelectedLostPoints()} 分。\n請確實核對紙本考卷（1～${examConfig.splitCut}題每題${examConfig.splitP1}分、${examConfig.splitCut + 1}～${examConfig.totalQuestions}題每題${examConfig.splitP2}分）！`);
+        } else {
+            alert(`⚠️ 成績與錯題數不符！\n\n您的成績為 ${currentStudent.score} 分（應有 ${currentStudent.expectedWrongCount} 題錯題），但目前圈選了 ${currentStudent.wrongQuestionIds.length} 題。\n請確實核對紙本考卷！`);
+        }
         return;
     }
 
@@ -341,7 +432,7 @@ function openConfirmStartModal() {
     document.getElementById('confirm-score-text').textContent = `${currentStudent.score} 分`;
     document.getElementById('confirm-wrongs-text').textContent = currentStudent.wrongQuestionIds.length === 0
         ? '🎉 0 題（100 分滿分全對！）'
-        : `第 ${currentStudent.wrongQuestionIds.join(', ')} 題（共 ${currentStudent.wrongQuestionIds.length} 題）`;
+        : `第 ${currentStudent.wrongQuestionIds.join(', ')} 題（共 ${currentStudent.wrongQuestionIds.length} 題，合計扣 ${getSelectedLostPoints()} 分）`;
 
     document.getElementById('modal-confirm-start').classList.remove('hidden');
 }
@@ -1544,18 +1635,85 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ==========================================================================
-// 21. 教師發佈各班段考「組距」與「班級平均」＋ 學生結算單自動顯示抄寫表
+// 21. 教師發佈各班段考「11 格官方組距」與「班級平均」＋ 學校成績單一鍵自動辨識
 // ==========================================================================
 const BRACKET_FIELDS = [
     { key: '100', id: 'brk-100', label: '100' },
-    { key: '90-99', id: 'brk-90', label: '90~99' },
-    { key: '80-89', id: 'brk-80', label: '80~89' },
-    { key: '70-79', id: 'brk-70', label: '70~79' },
-    { key: '60-69', id: 'brk-60', label: '60~69' },
-    { key: '50-59', id: 'brk-50', label: '50~59' },
-    { key: '40-49', id: 'brk-40', label: '40~49' },
-    { key: '0-39', id: 'brk-0', label: '39以下' }
+    { key: '90-99', id: 'brk-90', label: '90-99' },
+    { key: '80-89', id: 'brk-80', label: '80-89' },
+    { key: '70-79', id: 'brk-70', label: '70-79' },
+    { key: '60-69', id: 'brk-60', label: '60-69' },
+    { key: '50-59', id: 'brk-50', label: '50-59' },
+    { key: '40-49', id: 'brk-40', label: '40-49' },
+    { key: '30-39', id: 'brk-30', label: '30-39' },
+    { key: '20-29', id: 'brk-20', label: '20-29' },
+    { key: '10-19', id: 'brk-10', label: '10-19' },
+    { key: '0-9', id: 'brk-0', label: '10以下' }
 ];
+
+// 從學校成績單文字一鍵自動解析 11 格官方級距與單科平均（絕不留存任何個別學生姓名與分數）
+function parseSchoolReportText() {
+    const raw = (document.getElementById('cfg-stats-paste')?.value || '').trim();
+    if (!raw) {
+        alert('請先將學校段考成績單（含成績分佈與單科平均）複製貼上至上方文字框！');
+        return;
+    }
+
+    // 偵測班級（如 701~710）
+    const clsMatch = raw.match(/\b(70[1-9]|710)\b/);
+    if (clsMatch) {
+        const clsSel = document.getElementById('cfg-stats-class');
+        if (clsSel) clsSel.value = clsMatch[1];
+    }
+
+    // 擷取單科平均
+    const avgMatch = raw.match(/單科平均[^\d]*([\d]+(?:\.[\d]+)?)/);
+    if (avgMatch) {
+        const avgEl = document.getElementById('cfg-stats-avg');
+        if (avgEl) avgEl.value = avgMatch[1];
+    }
+
+    // 擷取 11 格官方成績分佈（先避開「成績累積人數」區段）
+    const distPart = raw.split('成績累積人數')[0] || raw;
+    const patterns = [
+        { id: 'brk-100', re: /100\s*分(?!\s*以上)\s+(\d+)/ },
+        { id: 'brk-90',  re: /90\s*-\s*99\s+(\d+)/ },
+        { id: 'brk-80',  re: /80\s*-\s*89\s+(\d+)/ },
+        { id: 'brk-70',  re: /70\s*-\s*79\s+(\d+)/ },
+        { id: 'brk-60',  re: /60\s*-\s*69\s+(\d+)/ },
+        { id: 'brk-50',  re: /50\s*-\s*59\s+(\d+)/ },
+        { id: 'brk-40',  re: /40\s*-\s*49\s+(\d+)/ },
+        { id: 'brk-30',  re: /30\s*-\s*39\s+(\d+)/ },
+        { id: 'brk-20',  re: /20\s*-\s*29\s+(\d+)/ },
+        { id: 'brk-10',  re: /10\s*-\s*19\s+(\d+)/ },
+        { id: 'brk-0',   re: /10\s*以下\s+(\d+)/ }
+    ];
+
+    let matchedCount = 0;
+    patterns.forEach(p => {
+        const m = distPart.match(p.re);
+        if (m) {
+            const el = document.getElementById(p.id);
+            if (el) el.value = parseInt(m[1], 10);
+            matchedCount++;
+        }
+    });
+
+    updateBracketSumUI();
+    const statusEl = document.getElementById('cfg-stats-status');
+    const clsName = document.getElementById('cfg-stats-class')?.value || '';
+    const avgVal = document.getElementById('cfg-stats-avg')?.value || '未偵測';
+    const sumVal = document.getElementById('cfg-bracket-total')?.textContent || '0';
+    if (statusEl) {
+        statusEl.textContent = `✨ 已自動辨識 ${clsName} 班（均分 ${avgVal}、共 ${sumVal} 人），請核對後按「儲存並發佈」！`;
+    }
+    // 立即清空貼上框，不留學生個資在網頁上
+    const pasteEl = document.getElementById('cfg-stats-paste');
+    if (pasteEl) pasteEl.value = '';
+    if (matchedCount === 0 && !avgMatch) {
+        alert('⚠️ 未偵測到標準格式，請確認有包含「成績分佈」與「單科平均」區塊，或直接手動輸入下方數字。');
+    }
+}
 
 let prefetchedClassStatsCache = {}; // { "11501_2_701": { classAvg, brackets, hasData } }
 
@@ -1742,10 +1900,12 @@ function renderStudentSummaryClassStats(examId, cls) {
             return `<td>${val}人</td>`;
         }).join('');
         tableWrapEl.innerHTML = `
-            <table class="student-stats-table">
-                <thead><tr>${headerCells}</tr></thead>
-                <tbody><tr>${bodyCells}</tr></tbody>
-            </table>
+            <div class="student-stats-table-scroll">
+                <table class="student-stats-table">
+                    <thead><tr>${headerCells}</tr></thead>
+                    <tbody><tr>${bodyCells}</tr></tbody>
+                </table>
+            </div>
         `;
     };
 

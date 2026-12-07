@@ -1478,6 +1478,39 @@ body.student-lock-mode #student-exam-locked-display {
     color: #0F172A;
     border: 1px solid #E2E8F0;
 }
+.student-stats-table-scroll {
+    width: 100%;
+    overflow-x: auto;
+}
+.palette-section-divider {
+    grid-column: 1 / -1;
+    font-size: 0.86rem;
+    font-weight: 800;
+    color: #1E3A8A;
+    background: #DBEAFE;
+    border-radius: 8px;
+    padding: 5px 10px;
+    margin-top: 4px;
+    text-align: left;
+}
+.paste-parser-box {
+    background: #FFFFFF;
+    border: 1.5px dashed #34D399;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+}
+.paste-parser-box textarea {
+    width: 100%;
+    min-height: 68px;
+    padding: 8px 10px;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    font-size: 0.84rem;
+    resize: vertical;
+    font-family: inherit;
+    margin-top: 6px;
+}
 .student-stats-empty {
     font-size: 0.86rem;
     color: #475569;
