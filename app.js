@@ -879,6 +879,7 @@ function findAndJumpNextUnfinished() {
 
     if (nextIdx !== -1) {
         activeWrongIndex = nextIdx;
+        saveCorrectionDraft();
         loadActiveQuestion();
     }
 }
@@ -1133,7 +1134,8 @@ function restoreDraftIfPresent() {
         currentStudent.expectedWrongCount = d.expectedWrongCount;
         currentStudent.wrongQuestionIds = d.wrongQuestionIds;
         correctedStatusMap = d.correctedStatusMap || {};
-        activeWrongIndex = Math.min(d.activeWrongIndex || 0, d.wrongQuestionIds.length - 1);
+        const firstUnfinished = d.wrongQuestionIds.findIndex(id => !(correctedStatusMap[id] && correctedStatusMap[id].done));
+        activeWrongIndex = firstUnfinished !== -1 ? firstUnfinished : Math.min(d.activeWrongIndex || 0, d.wrongQuestionIds.length - 1);
 
         document.getElementById('card-login')?.classList.add('hidden');
         document.getElementById('card-correct')?.classList.remove('hidden');
