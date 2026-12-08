@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>七年級生物段考錯題診斷與訂正系統</title>
-    <link rel="stylesheet" href="style.css?v=20261207b">
+    <link rel="stylesheet" href="style.css?v=20261208a">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style id="pinGatekeeperStyle">
@@ -476,6 +476,17 @@ html.pin-locked body > footer {
                         <div id="dash-seats-matrix" class="dash-seats-matrix">
                             <!-- 01~35 方格動態生成 -->
                         </div>
+                        <!-- 即時未交與待查核名單速查（只列座號、不顯示分數） -->
+                        <div class="dash-missing-summary">
+                            <div class="dash-missing-row">
+                                <span class="dash-missing-label" style="color:#dc2626;">⏳ 尚未完成訂正（未交）：</span>
+                                <span id="dash-unsubmitted-list" class="dash-missing-seats" style="color:#991b1b;">載入中...</span>
+                            </div>
+                            <div class="dash-missing-row">
+                                <span class="dash-missing-label" style="color:#4f46e5;">👀 已交、待老師查核紙本：</span>
+                                <span id="dash-uninspected-list" class="dash-missing-seats" style="color:#3730a3;">尚無</span>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- 右：Top 5 易錯題標靶 -->
@@ -922,9 +933,14 @@ html.pin-locked body > footer {
             <div id="verify-mismatch-msg" class="positive-tip-box">
                 系統核對到您輸入的「班級、座號、姓名或紙本成績」與紀錄不太一樣，可能是剛剛不小心看錯行或手滑誤登囉！請深呼吸再對照一下紙本考卷，重新確認後輸入一次就可以囉 💪
             </div>
-            <button type="button" class="btn-primary full-width" onclick="closeVerifyMismatchModal()">
-                👌 好的，我再核對一次紙本考卷
-            </button>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                <button type="button" class="btn-primary full-width" onclick="closeVerifyMismatchModal()">
+                    👌 我先回頭檢查並重新輸入
+                </button>
+                <button id="btn-bypass-verify" type="button" class="btn-secondary full-width hidden" style="background:#fef3c7; color:#92400e; border:1.5px solid #f59e0b; font-weight:800;" onclick="proceedWithTeacherVerifyFlag()">
+                    🙋‍♂️ 我已核對無誤，先進入訂正（並通知老師協助確認成績）
+                </button>
+            </div>
         </div>
     </div>
 
@@ -955,8 +971,8 @@ html.pin-locked body > footer {
 
     <!-- 載入離線 QR 產生器、題庫與邏輯程式 -->
     <script src="qrcode.min.js"></script>
-    <script src="exam_data/presets.js?v=20261207b"></script>
-    <script src="app.js?v=20261207b"></script>
+    <script src="exam_data/presets.js?v=20261208a"></script>
+    <script src="app.js?v=20261208a"></script>
 
 <!-- 版權與研發宣告頁尾 -->
 <footer class="platform-copyright-footer" style="margin-top: 50px; padding: 26px 16px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.88rem; border-top: 1px dashed rgba(100, 116, 139, 0.25); line-height: 1.8;">

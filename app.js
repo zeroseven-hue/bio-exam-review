@@ -443,14 +443,20 @@ function updateWrongCountUI() {
     }
 }
 
-// 6. 點擊「核對資料並開始錯題訂正」→ 先經雲端正向盲驗（絕不公開成績），通過才跳二次核對彈窗
+// 6. 點擊「核對資料並開始錯題訂正」→ 先經雲端正向盲驗（絕不公開成績）；若不符可提醒找老師確認並開放先進入訂正不卡課
 const verifyFailTracker = {}; // { "701_05": { count: 0, lockUntil: 0 } }
+let pendingConfirmAction = null;
 
-function showVerifyMismatchModal(title, msg) {
+function showVerifyMismatchModal(title, msg, allowBypass = false) {
     const tEl = document.getElementById('verify-mismatch-title');
     const mEl = document.getElementById('verify-mismatch-msg');
+    const bypassBtn = document.getElementById('btn-bypass-verify');
     if (tEl) tEl.textContent = title;
     if (mEl) mEl.textContent = msg;
+    if (bypassBtn) {
+        if (allowBypass) bypassBtn.classList.remove('hidden');
+        else bypassBtn.classList.add('hidden');
+    }
     document.getElementById('modal-verify-mismatch')?.classList.remove('hidden');
 }
 
@@ -458,12 +464,22 @@ function closeVerifyMismatchModal() {
     document.getElementById('modal-verify-mismatch')?.classList.add('hidden');
 }
 
+function proceedWithTeacherVerifyFlag() {
+    currentStudent.scoreMismatchFlag = true;
+    closeVerifyMismatchModal();
+    if (typeof pendingConfirmAction === 'function') {
+        pendingConfirmAction();
+    }
+}
+
 function openConfirmStartModal() {
+    currentStudent.scoreMismatchFlag = false;
     const name = document.getElementById('input-name').value.trim();
     if (!name || name.length < 2) {
         showVerifyMismatchModal(
             '小提醒：請先填寫真實姓名喔！',
-            '請填寫您的「真實姓名」（至少 2 個字，不要填寫綽號或留白），方便老師幫您登記訂正完成紀錄 💪'
+            '請填寫您的「真實姓名」（至少 2 個字，不要填寫綽號或留白），方便老師幫您登記訂正完成紀錄 💪',
+            false
         );
         document.getElementById('input-name').focus();
         return;
@@ -473,12 +489,14 @@ function openConfirmStartModal() {
         if (examConfig.scoreMode === 'split') {
             showVerifyMismatchModal(
                 '小提醒：錯題扣分還差一點點喔！',
-                `您輸入的分數是 ${currentStudent.score} 分（應扣 ${currentStudent.expectedLostPoints} 分），但目前圈選的錯題共扣 ${getSelectedLostPoints()} 分。請再對照一次紙本考卷：第 1～${examConfig.splitCut} 題每題 ${examConfig.splitP1} 分、第 ${examConfig.splitCut + 1}～${examConfig.totalQuestions} 題每題 ${examConfig.splitP2} 分，看看是不是多勾或少勾一題喔！`
+                `您輸入的分數是 ${currentStudent.score} 分（應扣 ${currentStudent.expectedLostPoints} 分），但目前圈選的錯題共扣 ${getSelectedLostPoints()} 分。請再對照一次紙本考卷：第 1～${examConfig.splitCut} 題每題 ${examConfig.splitP1} 分、第 ${examConfig.splitCut + 1}～${examConfig.totalQuestions} 題每題 ${examConfig.splitP2} 分，看看是不是多勾或少勾一題喔！`,
+                false
             );
         } else {
             showVerifyMismatchModal(
                 '小提醒：錯題題數還差一點點喔！',
-                `您輸入的分數是 ${currentStudent.score} 分（應有 ${currentStudent.expectedWrongCount} 題錯題），目前圈選了 ${currentStudent.wrongQuestionIds.length} 題，請再核對一次紙本考卷喔！`
+                `您輸入的分數是 ${currentStudent.score} 分（應有 ${currentStudent.expectedWrongCount} 題錯題），目前圈選了 ${currentStudent.wrongQuestionIds.length} 題，請再核對一次紙本考卷喔！`,
+                false
             );
         }
         return;
@@ -489,16 +507,6 @@ function openConfirmStartModal() {
     const failKey = `${cls}_${seat}`;
     const tracker = verifyFailTracker[failKey] || { count: 0, lockUntil: 0 };
 
-    // 防猜分冷卻檢查（連錯 3 次溫和休息 60 秒）
-    if (Date.now() < tracker.lockUntil) {
-        const remain = Math.ceil((tracker.lockUntil - Date.now()) / 1000);
-        showVerifyMismatchModal(
-            '💛 先深呼吸休息一下，請找老師協助！',
-            `這個座號剛剛連續核對有 3 次小出入，為了保護每位同學的成績隱私，請稍等 ${remain} 秒再試，或直接舉手請老師幫您看一下紙本考卷喔～`
-        );
-        return;
-    }
-
     const showConfirmDialog = () => {
         document.getElementById('confirm-unit-text').textContent = getUnitDisplayLabel(currentStudent.examId);
         document.getElementById('confirm-identity-text').textContent = `${cls} 班 ${seat} 號 ${name}`;
@@ -508,6 +516,17 @@ function openConfirmStartModal() {
             : `第 ${currentStudent.wrongQuestionIds.join(', ')} 題（共 ${currentStudent.wrongQuestionIds.length} 題，合計扣 ${getSelectedLostPoints()} 分）`;
         document.getElementById('modal-confirm-start').classList.remove('hidden');
     };
+    pendingConfirmAction = showConfirmDialog;
+
+    // 防猜分冷卻檢查（連錯 3 次不卡死：可先進入訂正並請老師核對成績）
+    if (Date.now() < tracker.lockUntil) {
+        showVerifyMismatchModal(
+            '💛 請找老師確認一下成績喔！',
+            '系統剛剛連續核對有 3 次小出入，請記得找老師確認您的紙本成績與姓名！為了不耽誤您訂正的時間，您可以直接點下方按鈕「先進入訂正」，系統會幫您標記提醒老師核對喔～',
+            true
+        );
+        return;
+    }
 
     // 若無 GAS 網址，直接開啟二次核對彈窗
     if (!gasAppUrl) {
@@ -549,33 +568,37 @@ function openConfirmStartModal() {
 
             if (!data || data.ok !== false) {
                 verifyFailTracker[failKey] = { count: 0, lockUntil: 0 };
+                currentStudent.scoreMismatchFlag = false;
                 showConfirmDialog();
                 return;
             }
 
             if (data.reason === 'absent') {
                 showVerifyMismatchModal(
-                    '💛 補考或尚未登錄成績小提醒',
-                    '系統顯示這個座號本次目前為缺考或尚無分數紀錄。如果您已經拿到補考後的紙本考卷，請直接舉手找老師協助確認就可以開始訂正囉！'
+                    '💛 請找老師確認補考成績喔！',
+                    '系統目前尚未登記這個座號的補考分數。您可以先舉手找老師確認，也可以先點下方按鈕「直接開始訂正」不浪費時間，完成後拿考卷給老師一併確認即可！',
+                    true
                 );
                 return;
             }
 
-            // 正向、不指責的溫馨誤登提醒（絕不洩漏真實分數或哪一欄錯誤）
+            // 正向、不指責的溫馨誤登提醒（絕不洩漏真實分數；同時開放先進入訂正不卡課！）
             tracker.count = (tracker.count || 0) + 1;
             if (tracker.count >= 3) {
                 tracker.lockUntil = Date.now() + 60000;
                 tracker.count = 0;
                 verifyFailTracker[failKey] = tracker;
                 showVerifyMismatchModal(
-                    '💛 我們一起再核對一下紙本考卷吧！',
-                    '系統剛剛連續核對 3 次都跟登記紀錄有一點小出入喔！為了保護同學的成績隱私，請先稍等 60 秒，或直接舉手請老師幫您看一下紙本考卷上的座號與分數，老師馬上協助您～'
+                    '💛 請找老師確認成績喔！（可先進入訂正）',
+                    '系統連續核對 3 次與登記紀錄略有不同（可能是罕見字選字或讀卡分數誤差）。為了不耽誤您上課時間，您可以先點下方按鈕直接進去訂正錯題，同時記得找老師確認一下紙本成績喔！',
+                    true
                 );
             } else {
                 verifyFailTracker[failKey] = tracker;
                 showVerifyMismatchModal(
-                    '🌟 小提醒：輸入的資料與紀錄有一點小出入喔！',
-                    '系統核對到您輸入的「班級、座號、真實姓名或紙本成績」與老師登記的紀錄不太一樣，可能是剛剛不小心看錯行、手滑誤登或打錯字囉！別緊張，請深呼吸再對照一下手上的紙本考卷，重新確認後再輸入一次就可以囉 💪（如果檢查後還是覺得不同，歡迎隨時舉手找老師幫忙核對！）'
+                    '🌟 小提醒：成績或姓名好像有誤登，請找老師確認喔！',
+                    '系統核對到您輸入的「班級、座號、真實姓名或紙本成績」與紀錄有一點小出入（可能是選錯同音字或手滑誤登）。建議先再核對一次紙本考卷；如果確認沒打錯，也可以直接點下方「先進入訂正」，系統會標記提醒老師查核時幫您確認成績 💪',
+                    true
                 );
             }
         })
@@ -905,6 +928,17 @@ function triggerQueueSubmission() {
 }
 
 function submitRecordToGAS() {
+    const coreEntries = currentStudent.wrongQuestionIds.map(id => ({
+        id: id,
+        core: (correctedStatusMap[id] && correctedStatusMap[id].userCore) || '已完成紙本抄寫訂正'
+    }));
+    if (currentStudent.scoreMismatchFlag) {
+        coreEntries.unshift({
+            id: '核對提醒',
+            core: '⚠️ 登入時姓名或成績與隱藏核對庫略有出入，請老師查核紙本時順便確認！'
+        });
+    }
+
     const payload = {
         action: 'submitRecord',
         examId: currentStudent.examId,
@@ -914,10 +948,7 @@ function submitRecordToGAS() {
         score: currentStudent.score,
         wrongCount: currentStudent.wrongQuestionIds.length,
         wrongQuestions: currentStudent.wrongQuestionIds,
-        correctedCores: currentStudent.wrongQuestionIds.map(id => ({
-            id: id,
-            core: (correctedStatusMap[id] && correctedStatusMap[id].userCore) || '已完成紙本抄寫訂正'
-        }))
+        correctedCores: coreEntries
     };
 
     let settled = false;
@@ -1055,6 +1086,7 @@ function finishAndReset(showCleanNotice = false) {
     currentStudent.score = 0;
     currentStudent.expectedWrongCount = 0;
     currentStudent.wrongQuestionIds = [];
+    currentStudent.scoreMismatchFlag = false;
     correctedStatusMap = {};
     activeWrongIndex = 0;
 
@@ -1343,7 +1375,7 @@ function toggleSeatInspectionBadge(seatVal) {
         inspectedSeatsSet.add(seatVal);
     }
     saveInspectedConfig();
-    updateInspectionUI(seatVal);
+    updateDashboardStats(lastDashboardCompletedCount);
     markInspectionChanged();
 }
 
@@ -1388,6 +1420,15 @@ function openStudentInspectModal(seatVal) {
 
     const listEl = document.getElementById('inspect-cores-list');
     listEl.innerHTML = '';
+
+    // 若學生登入時觸發過成績核對提醒，優先於老師查核視窗顯示低調提示（仍絕不顯示分數）
+    if (rec && rec.cores && rec.cores.indexOf('與隱藏核對庫略有出入') > -1) {
+        const flagBox = document.createElement('div');
+        flagBox.className = 'mismatch-flag-tag';
+        flagBox.style.cssText = 'display:block; margin-bottom:10px; padding:8px 12px;';
+        flagBox.textContent = '⚠️ 系統提醒：該生登入時姓名或成績與隱藏核對庫略有出入，查核紙本時請順便確認！';
+        listEl.appendChild(flagBox);
+    }
 
     if (!rec) {
         const emptyCard = document.createElement('div');
@@ -1477,21 +1518,42 @@ function updateDashboardStats(completedCount = 0) {
     const fill = document.getElementById('dash-progress-fill');
     if (fill) fill.style.width = `${Math.min(100, subRate)}%`;
 
+    const unsubmittedSeats = [];
+    const uninspectedSeats = [];
+
     for (let i = 1; i <= total; i++) {
         const val = String(i).padStart(2, '0');
         const box = document.getElementById(`matrix-seat-${val}`);
-        if (!box) continue;
+        const rec = dashboardRecordsMap[val];
+        const hasFlag = !!(rec && rec.cores && rec.cores.indexOf('與隱藏核對庫略有出入') > -1);
 
         if (absentSeatsSet.has(val)) {
-            box.className = 'seat-box status-absent';
-        } else if (dashboardRecordsMap[val] && dashboardRecordsMap[val].done) {
-            box.className = 'seat-box status-done';
-        } else if (dashboardRecordsMap[val]) {
-            box.className = 'seat-box status-correcting';
+            if (box) box.className = 'seat-box status-absent';
+        } else if (rec && rec.done) {
+            if (box) box.className = hasFlag ? 'seat-box status-done needs-check' : 'seat-box status-done';
+            if (!inspectedSeatsSet.has(val)) uninspectedSeats.push(val);
+        } else if (rec) {
+            if (box) box.className = hasFlag ? 'seat-box status-correcting needs-check' : 'seat-box status-correcting';
+            unsubmittedSeats.push(`${val}(訂正中)`);
         } else {
-            box.className = 'seat-box';
+            if (box) box.className = 'seat-box';
+            unsubmittedSeats.push(val);
         }
         updateInspectionUI(val);
+    }
+
+    // 即時更新「尚未完成（未交）」與「已交但老師尚未查核」座號清單
+    const unsubEl = document.getElementById('dash-unsubmitted-list');
+    if (unsubEl) {
+        unsubEl.textContent = unsubmittedSeats.length === 0
+            ? '🎉 全班實到同學皆已完成訂正！'
+            : `共 ${unsubmittedSeats.length} 人：${unsubmittedSeats.join('、')}`;
+    }
+    const uninspEl = document.getElementById('dash-uninspected-list');
+    if (uninspEl) {
+        uninspEl.textContent = uninspectedSeats.length === 0
+            ? (completedCount > 0 ? '✅ 已完成訂正之同學皆已查核完畢！' : '尚無待查核名單')
+            : `共 ${uninspectedSeats.length} 人：${uninspectedSeats.join('、')}`;
     }
 }
 
@@ -1790,18 +1852,31 @@ function verifyTeacherSettingsPin() {
     }
 }
 
-// 20. 教師紙本查核與請假座號：雲端批次同步至 Google 試算表＋離開頁面前防呆
+// 20. 教師紙本查核與請假座號：1.5 秒智慧防抖「自動回傳雲端試算表」＋ 離開頁面前防呆
 let hasUnsyncedInspections = false;
+let autoSyncInspectTimer = null;
+
 function markInspectionChanged() {
     hasUnsyncedInspections = true;
     const btn = document.getElementById('btn-sync-inspected');
     if (btn) {
         btn.style.background = '#f59e0b';
-        btn.textContent = '💾 同步至試算表 *';
+        btn.textContent = '⏳ 即將自動回傳...';
+    }
+    // 1.5 秒自動背景同步回 Google 試算表（連點多位同學會自動合併為一次寫入，絕不漏存！）
+    if (autoSyncInspectTimer) clearTimeout(autoSyncInspectTimer);
+    if (gasAppUrl) {
+        autoSyncInspectTimer = setTimeout(() => {
+            syncInspectedToGAS(true);
+        }, 1500);
     }
 }
 
 function syncInspectedToGAS(silent = false) {
+    if (autoSyncInspectTimer) {
+        clearTimeout(autoSyncInspectTimer);
+        autoSyncInspectTimer = null;
+    }
     saveInspectedConfig();
     saveAbsentConfig();
 
@@ -1819,8 +1894,8 @@ function syncInspectedToGAS(silent = false) {
     const resetBtn = (synced) => {
         if (btn) {
             btn.disabled = false;
-            btn.style.background = synced ? '#2563eb' : '#f59e0b';
-            btn.textContent = synced ? '💾 同步至試算表' : '💾 重試同步 *';
+            btn.style.background = synced ? '#059669' : '#f59e0b';
+            btn.textContent = synced ? '✅ 已自動存雲端' : '💾 重試同步 *';
         }
     };
 

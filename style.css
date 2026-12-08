@@ -1391,6 +1391,45 @@ body.student-lock-mode #student-exam-locked-display {
     text-align: left;
     margin-bottom: 18px;
 }
+.dash-missing-summary {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: #F8FAFC;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 0.88rem;
+}
+.dash-missing-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    line-height: 1.55;
+}
+.dash-missing-label {
+    font-weight: 800;
+    white-space: nowrap;
+}
+.dash-missing-seats {
+    font-weight: 700;
+    word-break: break-word;
+}
+.seat-box.needs-check {
+    box-shadow: 0 0 0 2.5px #F59E0B inset !important;
+}
+.mismatch-flag-tag {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #FEF3C7;
+    border: 1px solid #F59E0B;
+    color: #92400E;
+    font-size: 0.82rem;
+    font-weight: 800;
+}
 
 @media (max-width: 768px) {
     .stage-grid-3 {
