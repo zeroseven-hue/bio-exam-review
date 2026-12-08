@@ -62,6 +62,8 @@ let examConfig = {
 const urlParams = new URLSearchParams(window.location.search);
 const isStudentOnlyMode = urlParams.get('mode') === 'student';
 const isDashboardOnlyMode = urlParams.get('mode') === 'dashboard';
+const rawUrlClass = (urlParams.get('class') || '').trim();
+const dispatchedClassName = /^(70[1-9]|710)$/.test(rawUrlClass) ? rawUrlClass : '';
 
 // 各班實際人數對照表（對齊實際點名冊，其餘班級採用預設 classSize）
 const DEFAULT_CLASS_SIZES = {
@@ -95,11 +97,14 @@ window.addEventListener('DOMContentLoaded', () => {
         ? dispatchedExam
         : ((!isStudentOnlyMode && savedTeacherUnit) ? savedTeacherUnit : '11501_2');
     loadExamPreset(initialExam);
-    const initCls = document.getElementById('select-class')?.value || '701';
+    const initCls = dispatchedClassName || document.getElementById('select-class')?.value || '701';
     syncClassSelectors(initCls);
     activeDashboardExamId = currentStudent.examId || '11501_2';
     activeDashboardClass = initCls;
     initSeatDropdown(initCls);
+    if (dispatchedClassName) {
+        prefetchStudentClassStats(currentStudent.examId, dispatchedClassName);
+    }
     loadAbsentConfig();
     loadInspectedConfig();
     loadTeacherSettingsUI();
@@ -1053,10 +1058,12 @@ function finishAndReset(showCleanNotice = false) {
     document.getElementById('card-correct')?.classList.add('hidden');
     document.getElementById('card-login')?.classList.remove('hidden');
 
-    // 徹底重置所有輸入欄位與下拉選單（不留上一位學生的班級、座號、姓名或分數）
+    // 徹底重置所有輸入欄位與下拉選單（不留上一位學生的姓名、座號或分數；若老師 QR 已指定班級則自動維持該班）
+    const defaultClass = dispatchedClassName || '701';
     const classSel = document.getElementById('select-class');
     const seatSel = document.getElementById('select-seat');
-    if (classSel) classSel.value = '701';
+    if (classSel) classSel.value = defaultClass;
+    initSeatDropdown(defaultClass);
     if (seatSel) seatSel.value = '01';
 
     const nameEl = document.getElementById('input-name');
@@ -1085,7 +1092,7 @@ function finishAndReset(showCleanNotice = false) {
     if (startBtn) startBtn.disabled = true;
 
     // 清空記憶體內所有個人狀態
-    currentStudent.className = '701';
+    currentStudent.className = defaultClass;
     currentStudent.seat = '01';
     currentStudent.name = '';
     currentStudent.score = 0;
@@ -1795,11 +1802,20 @@ function saveSettings() {
     alert(`✅ 教師設定已成功套用！\n\n• 總題數：${totalQ} 題\n• 配分模式：${mode === 'equal' ? '均分制 ('+scorePerQ+'分/題)' : '分段配分制'}\n• 學生登入頁已同步更新！`);
 }
 
-// 18. QR Code 投影彈窗（自動帶入 ?mode=student&exam=<老師指定考次>，並確保從 dashboard.html 投影也能指向學生入口頁）
+// 18. QR Code 投影彈窗（自動帶入 ?mode=student&exam=<考次>&class=<班級>，學生掃碼後直接帶入該班級與該班座號人數！）
 function openQrModal() {
     const qrSelect = document.getElementById('qr-dispatch-exam');
     if (qrSelect && currentStudent.examId && currentStudent.examId !== 'custom') {
         qrSelect.value = currentStudent.examId;
+    }
+    // 自動帶入老師目前正在操作之班級（在教師設定頁優先抓「組距班級」如 702，在儀表板優先抓「儀表板班級」）
+    const qrClassSel = document.getElementById('qr-dispatch-class');
+    if (qrClassSel) {
+        const settingsActive = document.getElementById('view-settings')?.classList.contains('active');
+        const cfgStatsCls = document.getElementById('cfg-stats-class')?.value;
+        const dashCls = document.getElementById('dash-class-select')?.value;
+        const preferredCls = (settingsActive && cfgStatsCls) ? cfgStatsCls : (dashCls || currentStudent.className || '701');
+        if (preferredCls) qrClassSel.value = preferredCls;
     }
     updateQrModalExam();
     document.getElementById('modal-qr').classList.remove('hidden');
@@ -1808,16 +1824,20 @@ function openQrModal() {
 function updateQrModalExam() {
     const qrSelect = document.getElementById('qr-dispatch-exam');
     const selectedExam = (qrSelect && qrSelect.value) ? qrSelect.value : (currentStudent.examId || '11501_2');
+    const qrClassSel = document.getElementById('qr-dispatch-class');
+    const selectedClass = (qrClassSel && qrClassSel.value) ? qrClassSel.value.trim() : '';
+
     // 同步主頁面選中考次
     if (selectedExam !== currentStudent.examId) {
         loadExamPreset(selectedExam);
     }
 
-    // 帶入教師設定之防秒退秒數 (&cool=X) 與平板車換班清空 (&reset=1)
+    // 帶入教師設定之防秒退秒數 (&cool=X)、指定班級 (&class=702) 與平板車換班清空 (&reset=1)
     const rawCool = parseInt(localStorage.getItem('gas_cooldown_sec'));
     const coolSec = isNaN(rawCool) ? 10 : rawCool;
     const cleanUrl = window.location.href.split('?')[0].split('#')[0].replace(/dashboard\.html$/i, '');
-    const studentUrl = `${cleanUrl}?mode=student&exam=${encodeURIComponent(selectedExam)}&cool=${coolSec}&reset=1`;
+    const classParam = selectedClass ? `&class=${encodeURIComponent(selectedClass)}` : '';
+    const studentUrl = `${cleanUrl}?mode=student&exam=${encodeURIComponent(selectedExam)}${classParam}&cool=${coolSec}&reset=1`;
 
     const qrUrlInput = document.getElementById('qr-url-text');
     if (qrUrlInput) qrUrlInput.value = studentUrl;
