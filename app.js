@@ -677,12 +677,22 @@ function reportStartCorrectionToGAS() {
         wrongCount: currentStudent.wrongQuestionIds.length,
         wrongQuestions: currentStudent.wrongQuestionIds
     };
-    fetch(gasAppUrl, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    }).catch(err => console.log('訂正中狀態回報:', err));
+    const sendOnce = (attempt) => {
+        fetch(gasAppUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }).catch(err => {
+            console.log(`訂正中狀態回報(第${attempt}次):`, err);
+            if (attempt < 2) {
+                setTimeout(() => sendOnce(attempt + 1), 3000);
+            }
+        });
+    };
+    // 智慧隨機分流（0.3～4.5 秒錯開），避免全班 30 台平板同毫秒撞車塞滿試算表排隊鎖
+    const staggerMs = Math.floor(Math.random() * 4200) + 300;
+    setTimeout(() => sendOnce(1), staggerMs);
 }
 
 function resetForNextStudent() {
