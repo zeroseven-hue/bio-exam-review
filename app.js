@@ -1338,6 +1338,7 @@ function onDashboardFilterChange() {
             return;
         }
         syncInspectedToGAS(true, activeDashboardExamId, activeDashboardClass);
+        hasUnsyncedInspections = false;
     }
 
     activeDashboardExamId = newExam;
@@ -1347,6 +1348,7 @@ function onDashboardFilterChange() {
     loadAbsentConfig();
     loadInspectedConfig();
     initDashboardMatrix();
+    updateInspectionSyncUI('idle');
     refreshDashboardData();
 }
 
@@ -1603,10 +1605,20 @@ function refreshDashboardData() {
         return;
     }
 
+    // 請求序號與時間戳記：徹底防堵「舊的 server 回應較晚抵達、覆蓋掉新的查核或切班資料」
+    const reqSeq = ++dashboardFetchSeq;
+    const reqStartedAt = Date.now();
+    const reqExamId = examId;
+    const reqCls = cls;
+
     const url = `${gasAppUrl}?action=getDashboard&examId=${encodeURIComponent(examId)}&class=${encodeURIComponent(cls)}`;
     fetch(url)
         .then(res => res.json())
         .then(data => {
+            // 若期間已發出更新的查詢、或老師已切換班級／考次，直接丟棄這筆過期回應！
+            if (reqSeq !== dashboardFetchSeq || reqCls !== getActiveClassName() || reqExamId !== (currentStudent.examId || '11501_2')) {
+                return;
+            }
             if (data && data.status === 'success') {
                 // 1. 重建該班真實學生紀錄對照表
                 dashboardRecordsMap = {};
@@ -1617,8 +1629,18 @@ function refreshDashboardData() {
                     });
                 }
 
-                // 2. 若本機沒有尚未上傳的變動，直接以雲端資料覆蓋還原（實現換電腦 100% 同步！）
-                if (!hasUnsyncedInspections) {
+                // 2. 嚴格防舊覆蓋新：依「考次_班級」獨立判定，確保切班不互相干擾，且本班剛寫入未滿 8 秒絕不讓舊雲端資料覆蓋新狀態！
+                const targetKey = `${reqExamId}_${reqCls}`;
+                const lastEditForKey = lastInspectionEditedByKey[targetKey] || 0;
+                const lastSyncForKey = lastInspectionSyncCompletedByKey[targetKey] || 0;
+                const isSyncingThisKey = !!syncingKeysMap[targetKey];
+                const canAcceptServerInspection =
+                    !hasUnsyncedInspections &&
+                    !isSyncingThisKey &&
+                    reqStartedAt > lastEditForKey &&
+                    reqStartedAt > (lastSyncForKey + 8000);
+
+                if (canAcceptServerInspection) {
                     if (Array.isArray(data.inspectedSeats)) {
                         inspectedSeatsSet.clear();
                         data.inspectedSeats.forEach(s => {
@@ -1869,8 +1891,13 @@ function verifyTeacherSettingsPin() {
     }
 }
 
-// 20. 教師紙本查核與請假座號：手動一鍵回傳 ＋ 每 4 分鐘靜音自動備份 ＋ 關閉視窗未存檔詢問
+// 20. 教師紙本查核與請假座號：手動一鍵回傳 ＋ 每 4 分鐘靜音自動備份 ＋ 關閉視窗未存檔詢問 ＋ 防舊資料覆蓋新資料
 let hasUnsyncedInspections = false;
+let isSyncingInspections = false;
+const syncingKeysMap = {}; // { "11501_2_701": true }
+const lastInspectionEditedByKey = {}; // { "11501_2_701": timestamp }
+const lastInspectionSyncCompletedByKey = {}; // { "11501_2_701": timestamp }
+let dashboardFetchSeq = 0;
 let inspectionAutoSaveInterval = null;
 const INSPECTION_AUTOSAVE_MS = 4 * 60 * 1000; // 每 4 分鐘自動背景備份一次（僅有異動時才寫入，不頻繁讀取）
 
@@ -1878,7 +1905,7 @@ function startInspectionAutoSaveTimer() {
     if (inspectionAutoSaveInterval) clearInterval(inspectionAutoSaveInterval);
     if (isStudentOnlyMode) return;
     inspectionAutoSaveInterval = setInterval(() => {
-        if (hasUnsyncedInspections && gasAppUrl && !isStudentOnlyMode) {
+        if (hasUnsyncedInspections && !isSyncingInspections && gasAppUrl && !isStudentOnlyMode) {
             syncInspectedToGAS(true);
         }
     }, INSPECTION_AUTOSAVE_MS);
@@ -1894,7 +1921,22 @@ function updateInspectionSyncUI(state, customTime = '') {
     const bottomBtn = document.getElementById('btn-sync-inspected-bottom');
     const hintEl = document.getElementById('dash-sync-status-hint');
 
-    if (state === 'dirty') {
+    if (state === 'idle') {
+        if (topBtn) {
+            topBtn.disabled = false;
+            topBtn.style.background = '#2563eb';
+            topBtn.textContent = '☁️ 回傳查核結果';
+        }
+        if (bottomBtn) {
+            bottomBtn.disabled = false;
+            bottomBtn.style.background = '#2563eb';
+            bottomBtn.textContent = '☁️ 手動回傳查核結果';
+        }
+        if (hintEl) {
+            hintEl.style.color = '#475569';
+            hintEl.textContent = '☁️ 有異動時每 4 分鐘自動備份，下課前也可隨時點右側按鈕立即回傳';
+        }
+    } else if (state === 'dirty') {
         if (topBtn) {
             topBtn.disabled = false;
             topBtn.style.background = '#d97706';
@@ -1959,6 +2001,8 @@ function updateInspectionSyncUI(state, customTime = '') {
 
 function markInspectionChanged() {
     hasUnsyncedInspections = true;
+    const key = `${activeDashboardExamId || currentStudent.examId || '11501_2'}_${activeDashboardClass || getActiveClassName()}`;
+    lastInspectionEditedByKey[key] = Date.now();
     // 不立即狂送雲端請求，先安靜存在本機，等老師下課前手動點「回傳查核結果」或每 4 分鐘自動備份一次！
     updateInspectionSyncUI('dirty');
 }
@@ -1969,14 +2013,37 @@ function syncInspectedToGAS(silent = false, overrideExamId = null, overrideClass
 
     const examId = overrideExamId || activeDashboardExamId || currentStudent.examId || '11501_2';
     const cls = overrideClass || activeDashboardClass || getActiveClassName();
+    const key = `${examId}_${cls}`;
     const inspectedArr = Array.from(inspectedSeatsSet).sort();
     const absentArr = Array.from(absentSeatsSet).sort();
+    const syncStartedAt = Date.now();
+    const isBackgroundSwitchFlush = !!(overrideExamId || overrideClass);
 
-    updateInspectionSyncUI('syncing');
+    isSyncingInspections = true;
+    syncingKeysMap[key] = true;
+    if (!isBackgroundSwitchFlush) updateInspectionSyncUI('syncing');
+
+    const finishSyncFlag = (ok) => {
+        isSyncingInspections = false;
+        delete syncingKeysMap[key];
+        if (ok) lastInspectionSyncCompletedByKey[key] = Date.now();
+        if (isBackgroundSwitchFlush) return;
+        const stillCurrent = (examId === activeDashboardExamId && cls === activeDashboardClass);
+        if (!stillCurrent) return;
+        if (ok) {
+            if ((lastInspectionEditedByKey[key] || 0) <= syncStartedAt) {
+                hasUnsyncedInspections = false;
+                updateInspectionSyncUI(silent ? 'autosaved' : 'synced');
+            } else {
+                updateInspectionSyncUI('dirty');
+            }
+        } else {
+            updateInspectionSyncUI('error');
+        }
+    };
 
     if (!gasAppUrl) {
-        hasUnsyncedInspections = false;
-        updateInspectionSyncUI(silent ? 'autosaved' : 'synced');
+        finishSyncFlag(true);
         if (!silent) {
             alert(`✅ 已於本機儲存查核進度（已查核 ${inspectedArr.length} 人、請假 ${absentArr.length} 人）。\n（目前未設定 GAS 網址，僅暫存於本機）`);
         }
@@ -1997,14 +2064,13 @@ function syncInspectedToGAS(silent = false, overrideExamId = null, overrideClass
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
     }).then(() => {
-        hasUnsyncedInspections = false;
-        updateInspectionSyncUI(silent ? 'autosaved' : 'synced');
+        finishSyncFlag(true);
         if (!silent) {
             alert(`☁️ 已成功將 ${cls} 班（${examId}）的查核結果回傳至 Google 試算表！\n\n• 👁️ 教師紙本查核：${inspectedArr.length} 人\n• 🏖️ 請假座號：${absentArr.length} 人\n\n現在可以安心關閉儀表板，換任何一台電腦打開都會自動同步！`);
         }
     }).catch(err => {
         console.error('教師查核雲端同步異常:', err);
-        updateInspectionSyncUI('error');
+        finishSyncFlag(false);
         if (!silent) {
             alert('⚠️ 網路同步暫時失敗，進度已先安全儲存在本機，請稍後再按一次「回傳查核結果」。');
         }
