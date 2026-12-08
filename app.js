@@ -45,6 +45,8 @@ let dashboardRecordsMap = {}; // 雲端取回之該班真實學生作答紀錄 {
 let lastDashboardCompletedCount = 0;
 let dashboardPollTimer = null; // 儀表板 15 秒自動刷新計時器
 let isAvgHidden = false; // 大螢幕班平均隱私遮蔽開關
+let activeDashboardExamId = '11501_2'; // 目前儀表板鎖定之考次（用於切班防呆回存）
+let activeDashboardClass = '701'; // 目前儀表板鎖定之班級（用於切班防呆回存）
 
 // 教師自訂題數與配分規格 (預設對齊 11501_2：1~20題每題2分、21~40題每題3分)
 let examConfig = {
@@ -95,6 +97,8 @@ window.addEventListener('DOMContentLoaded', () => {
     loadExamPreset(initialExam);
     const initCls = document.getElementById('select-class')?.value || '701';
     syncClassSelectors(initCls);
+    activeDashboardExamId = currentStudent.examId || '11501_2';
+    activeDashboardClass = initCls;
     initSeatDropdown(initCls);
     loadAbsentConfig();
     loadInspectedConfig();
@@ -116,6 +120,7 @@ window.addEventListener('DOMContentLoaded', () => {
         refreshDashboardData();
     }
     startDashboardAutoPoll();
+    startInspectionAutoSaveTimer();
 });
 
 function startDashboardAutoPoll() {
@@ -1318,13 +1323,25 @@ function saveInspectedConfig() {
     localStorage.setItem(`gas_inspected_seats_${prefix}`, arr.join(', '));
 }
 
-// 儀表板切換考次或班級（切換前若有未同步之查核／請假變更，自動先背景同步上雲端）
+// 儀表板切換考次或班級（切換前若有未回傳雲端之查核／請假變更，主動詢問並先回傳原班資料防遺失）
 function onDashboardFilterChange() {
-    if (hasUnsyncedInspections) {
-        syncInspectedToGAS(true);
+    const examSel = document.getElementById('dash-exam-select');
+    const classSel = document.getElementById('dash-class-select');
+    const newExam = examSel?.value || currentStudent.examId;
+    const newClass = classSel?.value || '701';
+
+    if (hasUnsyncedInspections && (newExam !== activeDashboardExamId || newClass !== activeDashboardClass)) {
+        const ok = confirm(`⚠️ 您在 ${activeDashboardClass} 班尚有未回傳雲端的紙本查核／請假紀錄！\n\n• 按「確定」：自動先回傳 ${activeDashboardClass} 班紀錄，再切換至 ${newClass} 班\n• 按「取消」：先留在 ${activeDashboardClass} 班`);
+        if (!ok) {
+            if (examSel) examSel.value = activeDashboardExamId;
+            if (classSel) classSel.value = activeDashboardClass;
+            return;
+        }
+        syncInspectedToGAS(true, activeDashboardExamId, activeDashboardClass);
     }
-    const newExam = document.getElementById('dash-exam-select')?.value || currentStudent.examId;
-    const newClass = document.getElementById('dash-class-select')?.value || '701';
+
+    activeDashboardExamId = newExam;
+    activeDashboardClass = newClass;
     syncClassSelectors(newClass);
     loadExamPreset(newExam);
     loadAbsentConfig();
@@ -1852,56 +1869,114 @@ function verifyTeacherSettingsPin() {
     }
 }
 
-// 20. 教師紙本查核與請假座號：1.5 秒智慧防抖「自動回傳雲端試算表」＋ 離開頁面前防呆
+// 20. 教師紙本查核與請假座號：手動一鍵回傳 ＋ 每 4 分鐘靜音自動備份 ＋ 關閉視窗未存檔詢問
 let hasUnsyncedInspections = false;
-let autoSyncInspectTimer = null;
+let inspectionAutoSaveInterval = null;
+const INSPECTION_AUTOSAVE_MS = 4 * 60 * 1000; // 每 4 分鐘自動背景備份一次（僅有異動時才寫入，不頻繁讀取）
 
-function markInspectionChanged() {
-    hasUnsyncedInspections = true;
-    const btn = document.getElementById('btn-sync-inspected');
-    if (btn) {
-        btn.style.background = '#f59e0b';
-        btn.textContent = '⏳ 即將自動回傳...';
-    }
-    // 1.5 秒自動背景同步回 Google 試算表（連點多位同學會自動合併為一次寫入，絕不漏存！）
-    if (autoSyncInspectTimer) clearTimeout(autoSyncInspectTimer);
-    if (gasAppUrl) {
-        autoSyncInspectTimer = setTimeout(() => {
+function startInspectionAutoSaveTimer() {
+    if (inspectionAutoSaveInterval) clearInterval(inspectionAutoSaveInterval);
+    if (isStudentOnlyMode) return;
+    inspectionAutoSaveInterval = setInterval(() => {
+        if (hasUnsyncedInspections && gasAppUrl && !isStudentOnlyMode) {
             syncInspectedToGAS(true);
-        }, 1500);
+        }
+    }, INSPECTION_AUTOSAVE_MS);
+}
+
+function getCurrentHHMM() {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+function updateInspectionSyncUI(state, customTime = '') {
+    const topBtn = document.getElementById('btn-sync-inspected');
+    const bottomBtn = document.getElementById('btn-sync-inspected-bottom');
+    const hintEl = document.getElementById('dash-sync-status-hint');
+
+    if (state === 'dirty') {
+        if (topBtn) {
+            topBtn.disabled = false;
+            topBtn.style.background = '#d97706';
+            topBtn.textContent = '☁️ 回傳查核結果（未存 *）';
+        }
+        if (bottomBtn) {
+            bottomBtn.disabled = false;
+            bottomBtn.style.background = '#d97706';
+            bottomBtn.textContent = '☁️ 立即回傳雲端（未存 *）';
+        }
+        if (hintEl) {
+            hintEl.style.color = '#b45309';
+            hintEl.textContent = '⚠️ 有尚未回傳雲端的查核／請假異動（系統每 4 分鐘自動備份，下課前也可隨時點右側立即回傳）';
+        }
+    } else if (state === 'syncing') {
+        if (topBtn) {
+            topBtn.disabled = true;
+            topBtn.textContent = '⏳ 正在回傳雲端...';
+        }
+        if (bottomBtn) {
+            bottomBtn.disabled = true;
+            bottomBtn.textContent = '⏳ 回傳中...';
+        }
+        if (hintEl) {
+            hintEl.style.color = '#1d4ed8';
+            hintEl.textContent = '⏳ 正在將查核與請假紀錄回傳至 Google 試算表...';
+        }
+    } else if (state === 'synced' || state === 'autosaved') {
+        const hhmm = customTime || getCurrentHHMM();
+        const label = state === 'autosaved' ? `✅ 已於 ${hhmm} 自動備份` : `✅ 已於 ${hhmm} 回傳雲端`;
+        if (topBtn) {
+            topBtn.disabled = false;
+            topBtn.style.background = '#059669';
+            topBtn.textContent = label;
+        }
+        if (bottomBtn) {
+            bottomBtn.disabled = false;
+            bottomBtn.style.background = '#059669';
+            bottomBtn.textContent = `☁️ 再次回傳（${hhmm} 已存）`;
+        }
+        if (hintEl) {
+            hintEl.style.color = '#047857';
+            hintEl.textContent = `${label}（可安心離開，後續若有新異動每 4 分鐘也會自動備份）`;
+        }
+    } else if (state === 'error') {
+        if (topBtn) {
+            topBtn.disabled = false;
+            topBtn.style.background = '#dc2626';
+            topBtn.textContent = '⚠️ 回傳失敗，點此重試 *';
+        }
+        if (bottomBtn) {
+            bottomBtn.disabled = false;
+            bottomBtn.style.background = '#dc2626';
+            bottomBtn.textContent = '⚠️ 重試回傳雲端 *';
+        }
+        if (hintEl) {
+            hintEl.style.color = '#dc2626';
+            hintEl.textContent = '⚠️ 網路暫時異常，查核紀錄已先安全暫存於本機，請稍後再按一次回傳。';
+        }
     }
 }
 
-function syncInspectedToGAS(silent = false) {
-    if (autoSyncInspectTimer) {
-        clearTimeout(autoSyncInspectTimer);
-        autoSyncInspectTimer = null;
-    }
+function markInspectionChanged() {
+    hasUnsyncedInspections = true;
+    // 不立即狂送雲端請求，先安靜存在本機，等老師下課前手動點「回傳查核結果」或每 4 分鐘自動備份一次！
+    updateInspectionSyncUI('dirty');
+}
+
+function syncInspectedToGAS(silent = false, overrideExamId = null, overrideClass = null) {
     saveInspectedConfig();
     saveAbsentConfig();
 
-    const examId = currentStudent.examId || '11501_2';
-    const cls = getActiveClassName();
+    const examId = overrideExamId || activeDashboardExamId || currentStudent.examId || '11501_2';
+    const cls = overrideClass || activeDashboardClass || getActiveClassName();
     const inspectedArr = Array.from(inspectedSeatsSet).sort();
     const absentArr = Array.from(absentSeatsSet).sort();
 
-    const btn = document.getElementById('btn-sync-inspected');
-    if (btn) {
-        btn.disabled = true;
-        btn.textContent = '⏳ 雲端同步中...';
-    }
-
-    const resetBtn = (synced) => {
-        if (btn) {
-            btn.disabled = false;
-            btn.style.background = synced ? '#059669' : '#f59e0b';
-            btn.textContent = synced ? '✅ 已自動存雲端' : '💾 重試同步 *';
-        }
-    };
+    updateInspectionSyncUI('syncing');
 
     if (!gasAppUrl) {
         hasUnsyncedInspections = false;
-        resetBtn(true);
+        updateInspectionSyncUI(silent ? 'autosaved' : 'synced');
         if (!silent) {
             alert(`✅ 已於本機儲存查核進度（已查核 ${inspectedArr.length} 人、請假 ${absentArr.length} 人）。\n（目前未設定 GAS 網址，僅暫存於本機）`);
         }
@@ -1923,24 +1998,25 @@ function syncInspectedToGAS(silent = false) {
         body: JSON.stringify(payload)
     }).then(() => {
         hasUnsyncedInspections = false;
-        resetBtn(true);
+        updateInspectionSyncUI(silent ? 'autosaved' : 'synced');
         if (!silent) {
-            alert(`☁️ 已成功將 ${cls} 班（${examId}）的雲端狀態寫入 Google 試算表！\n\n• 👁️ 教師紙本查核：${inspectedArr.length} 人\n• 🏖️ 請假座號：${absentArr.length} 人\n\n換任何一台電腦打開儀表板都會自動同步！`);
+            alert(`☁️ 已成功將 ${cls} 班（${examId}）的查核結果回傳至 Google 試算表！\n\n• 👁️ 教師紙本查核：${inspectedArr.length} 人\n• 🏖️ 請假座號：${absentArr.length} 人\n\n現在可以安心關閉儀表板，換任何一台電腦打開都會自動同步！`);
         }
     }).catch(err => {
         console.error('教師查核雲端同步異常:', err);
-        resetBtn(false);
+        updateInspectionSyncUI('error');
         if (!silent) {
-            alert('⚠️ 網路同步暫時失敗，進度已先安全儲存在本機，請稍後再按一次「同步至試算表」。');
+            alert('⚠️ 網路同步暫時失敗，進度已先安全儲存在本機，請稍後再按一次「回傳查核結果」。');
         }
     });
 }
 
-// 關閉分頁防呆：避免老師勾選查核後忘記按「同步至試算表」就關掉視窗
+// 關閉分頁或重新整理防呆：只要尚有未回傳雲端的查核／請假紀錄，瀏覽器將彈出「檔案尚未儲存，是否確定離開？」詢問視窗
 window.addEventListener('beforeunload', (e) => {
     if (hasUnsyncedInspections && !isStudentOnlyMode) {
         e.preventDefault();
-        e.returnValue = '您尚有未同步至 Google 試算表的教師紙本查核／請假紀錄，確定要離開嗎？';
+        e.returnValue = '您尚有未回傳至 Google 試算表的教師紙本查核／請假紀錄，確定要離開嗎？';
+        return e.returnValue;
     }
 });
 
