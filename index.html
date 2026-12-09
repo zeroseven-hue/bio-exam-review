@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>七年級生物段考錯題診斷與訂正系統</title>
-    <link rel="stylesheet" href="style.css?v=20261208e">
+    <link rel="stylesheet" href="style.css?v=20261209a">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style id="pinGatekeeperStyle">
@@ -274,6 +274,16 @@ html.pin-locked body > footer {
                             <span class="unit">分</span>
                         </div>
                         <p id="score-calc-hint" class="hint-text">請輸入成績以自動計算應選錯題數</p>
+                        <!-- 跨節／跨平板一鍵雲端續作列（免重勾 30+ 錯題泡泡！） -->
+                        <div class="cloud-resume-strip">
+                            <div class="cloud-resume-text">
+                                ☁️ <strong>上次還沒寫完，或被老師退回補訂正？</strong><br>
+                                <span id="cloud-resume-hint" style="font-weight:500; font-size:0.82rem;">填好上方「班級、座號、姓名、分數」後點右側按鈕，直接接續上次進度免重勾！</span>
+                            </div>
+                            <button type="button" id="btn-cloud-resume" class="btn-cloud-resume" onclick="tryCloudResumeLogin()">
+                                ☁️ 一鍵續作上次進度
+                            </button>
+                        </div>
                     </div>
 
                     <!-- 題號標記圓圈區 -->
@@ -284,6 +294,15 @@ html.pin-locked body > footer {
                                 應核對：<span id="target-wrong-count" class="badge badge-warn">0</span> ｜ 
                                 目前已圈選：<span id="current-wrong-count" class="badge badge-info">0</span>
                             </div>
+                        </div>
+                        <div class="bubble-quick-actions">
+                            <button type="button" id="btn-select-all-wrong" class="btn-reverse-select" onclick="selectAllWrongBubbles()">
+                                ⚡ 一鍵全選錯題（錯題多時點此，再取消答對的題目）
+                            </button>
+                            <button type="button" id="btn-clear-all-wrong" class="btn-clear-bubbles" onclick="clearAllWrongBubbles()">
+                                🔄 清空重選
+                            </button>
+                            <span id="reverse-select-tip" class="reverse-select-tip"></span>
                         </div>
                         <div id="palette-grid" class="palette-grid">
                             <!-- 動態生成 1~N 題號小圓圈 -->
@@ -310,11 +329,32 @@ html.pin-locked body > footer {
                         <span class="divider">|</span>
                         <span>成績：<strong id="tag-score">85</strong> 分</span>
                         <button type="button" class="btn-quick-stats" onclick="openQuickStatsModal()" title="隨時查看本班 11 格組距與平均並抄寫於紙本">📊 本班組距與平均</button>
-                        <button type="button" class="btn-reset-student" onclick="resetForNextStudent()" title="換下一位同學重新登入">🔄 換同學登入</button>
+                        <button type="button" id="btn-pause-save-exit" class="btn-pause-exit" onclick="saveProgressAndExit()" title="下課還沒寫完時按此存檔並清空平板，下次換平板也能直接續寫！">💾 暫存進度並退出</button>
+                        <button type="button" class="btn-reset-student" onclick="resetForNextStudent()" title="換下一位同學重新登入">🔄 換同學</button>
                     </div>
                     <div class="correct-progress">
                         錯題進度：<span id="correct-progress-text">1 / 6</span>
                     </div>
+                </div>
+
+                <!-- 學生即時進度條與正向鼓勵列（含背景雲端存檔狀態） -->
+                <div class="student-progress-strip">
+                    <div class="student-progress-top">
+                        <span id="student-progress-encourage" class="student-progress-encourage">💪 已完成 0 題｜完成每題皆自動雲端備份，下課前可點「💾 暫存進度並退出」下次繼續寫！</span>
+                        <span id="cloud-autosave-pill" class="cloud-autosave-pill">☁️ 進度自動備份中</span>
+                    </div>
+                    <div class="student-progress-bar-track">
+                        <div id="student-progress-bar-fill" class="student-progress-bar-fill" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- 老師退回補訂正提醒橫幅（僅被老師退回之學生顯示） -->
+                <div id="return-note-banner" class="return-note-banner hidden">
+                    <div class="return-note-header">↩️ 老師退回補訂正提醒（請依下方說明補完紙本後重新送交）：</div>
+                    <div id="return-note-text" class="return-note-body"></div>
+                    <button type="button" id="btn-resubmit-returned" class="btn-resubmit-returned" onclick="resubmitReturnedCorrection()">
+                        📤 我已依老師指示補完紙本訂正，重新送交給老師！
+                    </button>
                 </div>
 
                 <!-- 題號小圓圈導航列 -->
@@ -470,6 +510,7 @@ html.pin-locked body > footer {
                             <span class="legend-item"><span class="dot dot-gray"></span>未登錄</span>
                             <span class="legend-item"><span class="dot dot-red"></span>訂正中</span>
                             <span class="legend-item"><span class="dot dot-green"></span>學生完成</span>
+                            <span class="legend-item"><span class="dot dot-purple"></span>退回補訂正 ↩️</span>
                             <span class="legend-item"><span class="inspect-mini-badge done">👁️</span>老師已查核</span>
                             <span class="legend-item"><span class="dot dot-amber"></span>請假 🏖️</span>
                         </div>
@@ -938,9 +979,12 @@ html.pin-locked body > footer {
                 </div>
             </div>
 
-            <div class="inspect-action-bar" style="margin-top:20px; display:flex; gap:12px;">
-                <button id="btn-toggle-inspect" class="btn-primary" onclick="toggleCurrentSeatInspection()">
+            <div class="inspect-action-bar" style="margin-top:20px; display:flex; flex-wrap:wrap; gap:10px;">
+                <button id="btn-toggle-inspect" class="btn-primary" style="flex:1; min-width:190px;" onclick="toggleCurrentSeatInspection()">
                     👁️ 標記為：老師已查核紙本考卷
+                </button>
+                <button id="btn-return-revision" type="button" class="btn-return-revision" onclick="returnCurrentSeatForRevision()">
+                    ↩️ 退回補訂正
                 </button>
                 <button class="btn-secondary" onclick="closeInspectModal()">關閉</button>
             </div>
@@ -995,8 +1039,8 @@ html.pin-locked body > footer {
 
     <!-- 載入離線 QR 產生器、題庫與邏輯程式 -->
     <script src="qrcode.min.js"></script>
-    <script src="exam_data/presets.js?v=20261208g"></script>
-    <script src="app.js?v=20261208e"></script>
+    <script src="exam_data/presets.js?v=20261209a"></script>
+    <script src="app.js?v=20261209a"></script>
 
 <!-- 版權與研發宣告頁尾 -->
 <footer class="platform-copyright-footer" style="margin-top: 50px; padding: 26px 16px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.88rem; border-top: 1px dashed rgba(100, 116, 139, 0.25); line-height: 1.8;">

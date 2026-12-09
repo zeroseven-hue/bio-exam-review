@@ -110,10 +110,16 @@ window.addEventListener('DOMContentLoaded', () => {
     loadTeacherSettingsUI();
     initDashboardMatrix();
 
-    // 跑班平板車防護：① ?reset=1 秒清 ② 40 分鐘超時自動清空 ③ 若殘留上一生紀錄則跳出身分覆核門禁
+    // 跑班平板車防護：① ?reset=1 秒清並移除網址參數（防學生訂正到一半誤重整又被清空） ② 40 分鐘超時自動清空 ③ 換人防呆門禁
     if (urlParams.get('reset') === '1' || urlParams.get('fresh') === '1') {
         clearTabletStudentSession();
         finishAndReset(false);
+        try {
+            const cleanResetUrl = new URL(window.location.href);
+            cleanResetUrl.searchParams.delete('reset');
+            cleanResetUrl.searchParams.delete('fresh');
+            window.history.replaceState(window.history.state, '', cleanResetUrl.toString());
+        } catch (e) {}
     } else {
         checkTabletSessionGuardrail();
     }
@@ -352,6 +358,34 @@ function onScoreInput() {
     }
 
     hintText.style.color = '#1E3A8A';
+    const revTip = document.getElementById('reverse-select-tip');
+    if (revTip) {
+        revTip.textContent = scoreVal < 50
+            ? '💡 錯題較多時，點左側「⚡ 一鍵全選錯題」再把答對的題號點掉，速度快 5 倍喔！'
+            : '';
+    }
+    updateWrongCountUI();
+}
+
+// 4.5 錯題多時「一鍵全選／清空重選」反向快選（考不到 20 分只需點掉答對的幾題，速度快 5 倍！）
+function selectAllWrongBubbles() {
+    const count = examConfig.totalQuestions || 40;
+    currentStudent.wrongQuestionIds = [];
+    for (let i = 1; i <= count; i++) {
+        currentStudent.wrongQuestionIds.push(i);
+        const btn = document.getElementById(`bubble-${i}`);
+        if (btn) btn.classList.add('wrong-selected');
+    }
+    updateWrongCountUI();
+}
+
+function clearAllWrongBubbles() {
+    currentStudent.wrongQuestionIds = [];
+    const count = examConfig.totalQuestions || 40;
+    for (let i = 1; i <= count; i++) {
+        const btn = document.getElementById(`bubble-${i}`);
+        if (btn) btn.classList.remove('wrong-selected');
+    }
     updateWrongCountUI();
 }
 
@@ -579,6 +613,7 @@ function openConfirmStartModal() {
             if (!data || data.ok !== false) {
                 verifyFailTracker[failKey] = { count: 0, lockUntil: 0 };
                 currentStudent.scoreMismatchFlag = false;
+                pendingCloudResumeData = (data && data.resumeProgress) ? data.resumeProgress : null;
                 showConfirmDialog();
                 return;
             }
@@ -646,12 +681,28 @@ function proceedToCorrection() {
     }
 
     // 立即於背景回報「訂正中」讓大螢幕儀表板亮起 🔴 紅燈
-    reportStartCorrectionToGAS();
+    const resumeDoneSet = new Set(
+        (pendingCloudResumeData && Array.isArray(pendingCloudResumeData.doneQuestions))
+            ? pendingCloudResumeData.doneQuestions.map(n => parseInt(n, 10))
+            : []
+    );
+    currentStudent.isReturned = !!(pendingCloudResumeData && pendingCloudResumeData.returned);
+    currentStudent.returnNote = (pendingCloudResumeData && pendingCloudResumeData.returnNote) || '';
+    pendingCloudResumeData = null;
 
     correctedStatusMap = {};
     currentStudent.wrongQuestionIds.forEach(id => {
-        correctedStatusMap[id] = { done: false, chosenAns: -1, paperChecked: false, cooledDown: false, userCore: '' };
+        const alreadyDone = resumeDoneSet.has(id);
+        correctedStatusMap[id] = {
+            done: alreadyDone,
+            chosenAns: -1,
+            paperChecked: alreadyDone,
+            cooledDown: alreadyDone,
+            userCore: alreadyDone ? '已完成紙本抄寫訂正' : ''
+        };
     });
+
+    reportStartCorrectionToGAS();
 
     document.getElementById('card-login').classList.add('hidden');
     document.getElementById('card-correct').classList.remove('hidden');
@@ -659,10 +710,285 @@ function proceedToCorrection() {
     document.getElementById('tag-student').textContent = `${currentStudent.className}班 ${currentStudent.seat}號 ${currentStudent.name}`;
     document.getElementById('tag-score').textContent = currentStudent.score;
 
-    activeWrongIndex = 0;
+    const firstUnfinished = currentStudent.wrongQuestionIds.findIndex(id => !correctedStatusMap[id].done);
+    activeWrongIndex = firstUnfinished !== -1 ? firstUnfinished : 0;
+    renderReturnNoteBanner();
     renderCorrectCircleNav();
+    updateStudentProgressStrip();
     loadActiveQuestion();
     saveCorrectionDraft();
+
+    if (resumeDoneSet.size > 0 && !currentStudent.isReturned) {
+        const doneInList = currentStudent.wrongQuestionIds.filter(id => correctedStatusMap[id].done).length;
+        if (doneInList > 0 && doneInList < currentStudent.wrongQuestionIds.length) {
+            alert(`👋 歡迎回來！系統已為您自動接續上次進度（已完成 ${doneInList} / ${currentStudent.wrongQuestionIds.length} 題），將直接從下一道未完成題目繼續喔 💪`);
+        }
+    }
+}
+
+let pendingCloudResumeData = null;
+let bgProgressSyncTimer = null;
+
+function getCompletedQuestionIds() {
+    return currentStudent.wrongQuestionIds.filter(id => correctedStatusMap[id] && correctedStatusMap[id].done);
+}
+
+function updateStudentProgressStrip() {
+    const total = currentStudent.wrongQuestionIds.length;
+    const doneIds = getCompletedQuestionIds();
+    const doneCount = doneIds.length;
+    const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    const fillEl = document.getElementById('student-progress-bar-fill');
+    if (fillEl) fillEl.style.width = `${pct}%`;
+
+    const encEl = document.getElementById('student-progress-encourage');
+    if (encEl) {
+        if (currentStudent.isReturned) {
+            encEl.textContent = `↩️ 老師退回補訂正中（已完成 ${doneCount} / ${total} 題）｜補完紙本後請按下方紫色按鈕重新送交！`;
+        } else if (doneCount === 0) {
+            encEl.textContent = `💪 共 ${total} 題待訂正｜每完成 1 題自動雲端存檔，下課還沒寫完可點「💾 暫存進度並退出」下次繼續！`;
+        } else if (pct < 50) {
+            encEl.textContent = `🌟 太棒了！已完成 ${doneCount} / ${total} 題（${pct}%）｜隨時可點「💾 暫存並退出」，下次直接從下一題繼續不用重寫！`;
+        } else if (doneCount < total) {
+            encEl.textContent = `🔥 已經完成超過一半啦（${doneCount} / ${total} 題，${pct}%）！加油，還差最後 ${total - doneCount} 題！`;
+        } else {
+            encEl.textContent = `🎉 太強了！全部 ${total} 題皆已完成訂正！`;
+        }
+    }
+}
+
+function renderReturnNoteBanner() {
+    const banner = document.getElementById('return-note-banner');
+    const noteEl = document.getElementById('return-note-text');
+    if (!banner) return;
+    if (currentStudent.isReturned) {
+        banner.classList.remove('hidden');
+        if (noteEl) {
+            noteEl.textContent = currentStudent.returnNote || '老師提醒：請確認紙本考卷錯題主句已完整抄寫後，點擊下方按鈕重新送交！';
+        }
+    } else {
+        banner.classList.add('hidden');
+    }
+}
+
+// 跨節／跨平板一鍵雲端續作（僅需輸入班級＋座號＋姓名＋分數，免重勾 30+ 顆錯題圓圈！）
+function tryCloudResumeLogin() {
+    const cls = document.getElementById('select-class')?.value || '701';
+    const seat = document.getElementById('select-seat')?.value || '01';
+    const name = (document.getElementById('input-name')?.value || '').trim();
+    const scoreVal = parseFloat(document.getElementById('input-score')?.value);
+
+    if (!name) {
+        alert('請先在步驟 1 輸入您的「真實姓名」再按一鍵續作喔！');
+        document.getElementById('input-name')?.focus();
+        return;
+    }
+    if (isNaN(scoreVal) || scoreVal < 0 || scoreVal > 100) {
+        alert('為保護個人成績隱私，請先在步驟 2 輸入您的「紙本考卷原始成績」核對身分，才能載入您的專屬續作進度喔！');
+        document.getElementById('input-score')?.focus();
+        return;
+    }
+    if (!gasAppUrl) {
+        alert('目前為離線模式，無法讀取雲端續作進度。');
+        return;
+    }
+
+    const btn = document.getElementById('btn-cloud-resume');
+    const hint = document.getElementById('cloud-resume-hint');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '🔍 正在尋找您的進度...';
+    }
+    if (hint) hint.textContent = '⏳ 正在向雲端核對您的專屬進度（僅查詢本人紀錄）...';
+
+    const restoreUI = () => {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '☁️ 一鍵續作上次進度';
+        }
+    };
+
+    const url = `${gasAppUrl}?action=getMyProgress&examId=${encodeURIComponent(currentStudent.examId)}&class=${encodeURIComponent(cls)}&seat=${encodeURIComponent(seat)}&name=${encodeURIComponent(name)}&score=${encodeURIComponent(scoreVal)}`;
+    fetch(url)
+        .then(res => res.json())
+        .then(data => {
+            restoreUI();
+            if (data && data.status === 'success' && data.found && data.resumeProgress) {
+                const rp = data.resumeProgress;
+                const wList = Array.isArray(rp.wrongQuestions) ? rp.wrongQuestions : [];
+                if (wList.length === 0) {
+                    if (hint) hint.textContent = '查無未完成錯題，請直接依紙本勾選開始。';
+                    alert('系統查到您的紀錄尚無錯題清單，請直接依紙本考卷勾選錯題開始喔！');
+                    return;
+                }
+                currentStudent.className = cls;
+                currentStudent.seat = seat;
+                currentStudent.name = name;
+                currentStudent.score = scoreVal;
+                currentStudent.expectedLostPoints = Math.round((100 - scoreVal) * 10) / 10;
+                currentStudent.expectedWrongCount = wList.length;
+                currentStudent.wrongQuestionIds = wList.slice().sort((a, b) => a - b);
+                currentStudent.isReturned = !!rp.returned;
+                currentStudent.returnNote = rp.returnNote || '';
+                currentStudent.scoreMismatchFlag = false;
+
+                const doneSet = new Set((rp.doneQuestions || []).map(n => parseInt(n, 10)));
+                correctedStatusMap = {};
+                currentStudent.wrongQuestionIds.forEach(id => {
+                    const isD = doneSet.has(id);
+                    correctedStatusMap[id] = {
+                        done: isD,
+                        chosenAns: -1,
+                        paperChecked: isD,
+                        cooledDown: isD,
+                        userCore: isD ? '已完成紙本抄寫訂正' : ''
+                    };
+                });
+
+                saveTabletStudentSession();
+                prefetchStudentClassStats(currentStudent.examId, currentStudent.className);
+
+                document.getElementById('card-login')?.classList.add('hidden');
+                document.getElementById('card-correct')?.classList.remove('hidden');
+                document.getElementById('tag-student').textContent = `${currentStudent.className}班 ${currentStudent.seat}號 ${currentStudent.name}`;
+                document.getElementById('tag-score').textContent = currentStudent.score;
+
+                const firstUnfinished = currentStudent.wrongQuestionIds.findIndex(id => !correctedStatusMap[id].done);
+                activeWrongIndex = firstUnfinished !== -1 ? firstUnfinished : 0;
+                renderReturnNoteBanner();
+                renderCorrectCircleNav();
+                updateStudentProgressStrip();
+                loadActiveQuestion();
+                saveCorrectionDraft();
+
+                const doneCnt = getCompletedQuestionIds().length;
+                if (rp.returned) {
+                    alert(`↩️ 已載入老師退回的補訂正紀錄！\n\n老師提醒：${rp.returnNote || '請依紙本指示補完訂正後重新送交'}\n\n補寫完成後，請點上方紫色「重新送交」按鈕喔！`);
+                } else {
+                    alert(`👋 歡迎回來 ${name}！\n\n已自動為您還原上次的 ${wList.length} 題錯題，其中「${doneCnt} 題」已經完成免重寫，現在直接從下一道未完成題目繼續加油 💪`);
+                }
+            } else if (data && data.alreadyCompleted) {
+                if (hint) hint.textContent = '🎉 系統顯示您本次段考已全部完成並交卷囉！';
+                alert('🎉 系統顯示您本次段考已經「全部完成並交卷」囉！\n\n如果老師有要求補訂正，請先請老師在儀表板幫您點擊「↩️ 退回補訂正」，再回來點一鍵續作即可！');
+            } else {
+                if (hint) hint.textContent = '尚未查到未完成紀錄（請核對姓名、座號與分數，或直接於下方開始首次訂正）';
+                alert(`目前雲端查無「${cls} 班 ${seat} 號 ${name}（${scoreVal} 分）」的未完成／退回進度。\n\n• 如果您是第一次開始訂正，請直接在下方點選錯題開始！\n• 如果上次有寫一半，請確認班級、座號、姓名與分數是否與上次完全一致。`);
+            }
+        })
+        .catch(() => {
+            restoreUI();
+            if (hint) hint.textContent = '⚠️ 網路暫時忙碌，請稍後再試一次';
+            alert('⚠️ 雲端連線暫時忙碌，請稍後再點一次「☁️ 一鍵續作上次進度」。');
+        });
+}
+
+// 學生逐題完成後「背景靜音存檔」（0ms 不拖慢跳題，含 1.6 秒防連點合併＋隨機錯開防塞車）
+function scheduleBackgroundProgressSync() {
+    if (!gasAppUrl || !currentStudent.name || !currentStudent.wrongQuestionIds.length) return;
+    const pill = document.getElementById('cloud-autosave-pill');
+    if (pill) {
+        pill.textContent = '⏳ 進度背景備份中...';
+        pill.style.background = '#FEF3C7';
+        pill.style.color = '#92400E';
+    }
+    if (bgProgressSyncTimer) clearTimeout(bgProgressSyncTimer);
+    const delayMs = 1600 + Math.floor(Math.random() * 1200);
+    bgProgressSyncTimer = setTimeout(() => {
+        bgProgressSyncTimer = null;
+        flushProgressToGAS(false);
+    }, delayMs);
+}
+
+function flushProgressToGAS(waitForConfirm = false) {
+    if (!gasAppUrl || !currentStudent.name) return Promise.resolve(true);
+    const doneIds = getCompletedQuestionIds();
+    const payload = {
+        action: 'saveProgress',
+        examId: currentStudent.examId,
+        className: currentStudent.className,
+        seat: currentStudent.seat,
+        name: currentStudent.name,
+        score: currentStudent.score,
+        wrongCount: currentStudent.wrongQuestionIds.length,
+        wrongQuestions: currentStudent.wrongQuestionIds,
+        doneQuestions: doneIds
+    };
+    const pill = document.getElementById('cloud-autosave-pill');
+    const req = fetch(gasAppUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    }).then(() => {
+        if (pill) {
+            const hhmm = typeof getCurrentHHMM === 'function' ? getCurrentHHMM() : '';
+            pill.textContent = `☁️ 雲端已備份 (${doneIds.length}/${currentStudent.wrongQuestionIds.length}) ${hhmm}`;
+            pill.style.background = '#ECFDF5';
+            pill.style.color = '#047857';
+        }
+        return true;
+    }).catch(() => {
+        if (pill) {
+            pill.textContent = '⚠️ 暫存本機中（待網路恢復同步）';
+            pill.style.background = '#FEE2E2';
+            pill.style.color = '#991B1B';
+        }
+        return false;
+    });
+
+    if (!waitForConfirm) return req;
+    return Promise.race([req, new Promise(resolve => setTimeout(() => resolve(true), 5000))]);
+}
+
+// 下課打鐘還沒寫完時專用：「💾 暫存進度並退出」— 立即存上雲端＋安心提示＋徹底清空共用平板個資！
+function saveProgressAndExit() {
+    const total = currentStudent.wrongQuestionIds.length;
+    const doneCount = getCompletedQuestionIds().length;
+    const msg = `要將目前的進度（已完成 ${doneCount} / ${total} 題）存到雲端並安全退出嗎？\n\n• 存檔後平板會自動清空您的個人資料，留給下一班同學乾淨畫面。\n• 下次換任何一台平板，只要輸入班級、座號、姓名、分數並點「☁️ 一鍵續作上次進度」，就能直接從下一題繼續寫，完全不會白寫喔！`;
+    if (!confirm(msg)) return;
+
+    if (bgProgressSyncTimer) {
+        clearTimeout(bgProgressSyncTimer);
+        bgProgressSyncTimer = null;
+    }
+
+    const btn = document.getElementById('btn-pause-save-exit');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ 正在存檔...';
+    }
+
+    flushProgressToGAS(true).then(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '💾 暫存進度並退出';
+        }
+        const stuName = currentStudent.name;
+        const stuSeat = currentStudent.seat;
+        finishAndReset(false);
+        alert(`✅ 已幫 ${stuName}（${stuSeat} 號）安全存檔雲端進度（已完成 ${doneCount} / ${total} 題）！\n\n• 本平板的姓名、座號與分數已徹底清除乾淨。\n• 下次重登輸入姓名與分數後點「☁️ 一鍵續作上次進度」，就能直接接續剩下的 ${Math.max(0, total - doneCount)} 題喔！\n• 現在請安心歸位平板～`);
+    });
+}
+
+// 老師退回補訂正專用：學生確認已依老師指示補完紙本後重新送交
+function resubmitReturnedCorrection() {
+    const unfinishedCount = currentStudent.wrongQuestionIds.filter(id => !(correctedStatusMap[id] && correctedStatusMap[id].done)).length;
+    if (unfinishedCount > 0) {
+        const proceed = confirm(`您目前還有 ${unfinishedCount} 題尚未逐題完成確認。\n\n• 按「取消」繼續把剩下題目完成（推薦）\n• 按「確定」表示您已全部依老師紙本指示補完，立刻重新送交`);
+        if (!proceed) return;
+    } else {
+        if (!confirm('確定已經依照老師的退回提醒，將紙本考卷確實補訂正完成並重新送交嗎？')) return;
+    }
+    currentStudent.wrongQuestionIds.forEach(id => {
+        if (!correctedStatusMap[id]) correctedStatusMap[id] = {};
+        correctedStatusMap[id].done = true;
+        correctedStatusMap[id].paperChecked = true;
+        if (!correctedStatusMap[id].userCore) correctedStatusMap[id].userCore = '已依老師提醒完成紙本補訂正';
+    });
+    currentStudent.isReturned = false;
+    currentStudent.returnNote = '';
+    triggerQueueSubmission();
 }
 
 function reportStartCorrectionToGAS() {
@@ -675,7 +1001,8 @@ function reportStartCorrectionToGAS() {
         name: currentStudent.name,
         score: currentStudent.score,
         wrongCount: currentStudent.wrongQuestionIds.length,
-        wrongQuestions: currentStudent.wrongQuestionIds
+        wrongQuestions: currentStudent.wrongQuestionIds,
+        doneQuestions: getCompletedQuestionIds()
     };
     const sendOnce = (attempt) => {
         fetch(gasAppUrl, {
@@ -900,13 +1227,22 @@ function confirmCurrentQuestion() {
     correctedStatusMap[qId].paperChecked = true;
     correctedStatusMap[qId].userCore = '已完成紙本抄寫訂正';
     saveCorrectionDraft();
+    updateStudentProgressStrip();
 
     const allDone = currentStudent.wrongQuestionIds.every(id => correctedStatusMap[id].done);
 
     if (allDone) {
+        if (bgProgressSyncTimer) {
+            clearTimeout(bgProgressSyncTimer);
+            bgProgressSyncTimer = null;
+        }
+        currentStudent.isReturned = false;
+        currentStudent.returnNote = '';
         triggerQueueSubmission();
     } else {
+        // 0ms 無感跳題：先立刻切換到下一題，背景靜音更新單生進度，完全不拖慢畫面！
         findAndJumpNextUnfinished();
+        scheduleBackgroundProgressSync();
     }
 }
 
@@ -1102,6 +1438,10 @@ function finishAndReset(showCleanNotice = false) {
     if (startBtn) startBtn.disabled = true;
 
     // 清空記憶體內所有個人狀態
+    if (bgProgressSyncTimer) {
+        clearTimeout(bgProgressSyncTimer);
+        bgProgressSyncTimer = null;
+    }
     currentStudent.className = defaultClass;
     currentStudent.seat = '01';
     currentStudent.name = '';
@@ -1109,8 +1449,14 @@ function finishAndReset(showCleanNotice = false) {
     currentStudent.expectedWrongCount = 0;
     currentStudent.wrongQuestionIds = [];
     currentStudent.scoreMismatchFlag = false;
+    currentStudent.isReturned = false;
+    currentStudent.returnNote = '';
+    pendingCloudResumeData = null;
     correctedStatusMap = {};
     activeWrongIndex = 0;
+    document.getElementById('return-note-banner')?.classList.add('hidden');
+    const revTip = document.getElementById('reverse-select-tip');
+    if (revTip) revTip.textContent = '';
 
     // 徹底刪除本機暫存之學生身分與時間戳
     clearTabletStudentSession();
@@ -1156,7 +1502,9 @@ function saveCorrectionDraft() {
             expectedWrongCount: currentStudent.expectedWrongCount,
             wrongQuestionIds: currentStudent.wrongQuestionIds,
             correctedStatusMap: correctedStatusMap,
-            activeWrongIndex: activeWrongIndex
+            activeWrongIndex: activeWrongIndex,
+            isReturned: !!currentStudent.isReturned,
+            returnNote: currentStudent.returnNote || ''
         };
         localStorage.setItem(TABLET_DRAFT_KEY, JSON.stringify(draft));
         localStorage.setItem(TABLET_TS_KEY, String(Date.now()));
@@ -1187,6 +1535,8 @@ function restoreDraftIfPresent() {
         currentStudent.expectedLostPoints = d.expectedLostPoints;
         currentStudent.expectedWrongCount = d.expectedWrongCount;
         currentStudent.wrongQuestionIds = d.wrongQuestionIds;
+        currentStudent.isReturned = !!d.isReturned;
+        currentStudent.returnNote = d.returnNote || '';
         correctedStatusMap = d.correctedStatusMap || {};
         const firstUnfinished = d.wrongQuestionIds.findIndex(id => !(correctedStatusMap[id] && correctedStatusMap[id].done));
         activeWrongIndex = firstUnfinished !== -1 ? firstUnfinished : Math.min(d.activeWrongIndex || 0, d.wrongQuestionIds.length - 1);
@@ -1195,7 +1545,9 @@ function restoreDraftIfPresent() {
         document.getElementById('card-correct')?.classList.remove('hidden');
         document.getElementById('tag-student').textContent = `${currentStudent.className}班 ${currentStudent.seat}號 ${currentStudent.name}`;
         document.getElementById('tag-score').textContent = currentStudent.score;
+        renderReturnNoteBanner();
         renderCorrectCircleNav();
+        updateStudentProgressStrip();
         loadActiveQuestion();
         prefetchStudentClassStats(currentStudent.examId, currentStudent.className);
         return true;
@@ -1385,6 +1737,11 @@ function initDashboardMatrix() {
         seatText.textContent = val;
         box.appendChild(seatText);
 
+        const progTag = document.createElement('span');
+        progTag.className = 'seat-prog-tag';
+        progTag.id = `seat-prog-${val}`;
+        box.appendChild(progTag);
+
         const badge = document.createElement('span');
         badge.className = 'inspect-mini-badge';
         badge.id = `inspect-badge-${val}`;
@@ -1440,9 +1797,17 @@ function openStudentInspectModal(seatVal) {
     const subtitleEl = document.getElementById('inspect-subtitle');
     if (rec) {
         // 🔒 依成績保密法規：大螢幕投影查核視窗絕不顯示學生個人分數！
-        subtitleEl.textContent = `錯題數：${rec.wrongCount} 題 ｜ 狀態：${rec.status || '已完成訂正'}`;
+        const doneCnt = rec.done ? rec.wrongCount : (rec.doneCount || 0);
+        subtitleEl.textContent = `訂正進度：已完成 ${doneCnt} / ${rec.wrongCount} 題 ｜ 狀態：${rec.status || '已完成訂正'}`;
     } else {
         subtitleEl.textContent = '狀態：尚未送出線上訂正紀錄（您仍可直接預先標記紙本查核）';
+    }
+
+    const returnBtn = document.getElementById('btn-return-revision');
+    if (returnBtn) {
+        returnBtn.disabled = !rec;
+        returnBtn.style.opacity = rec ? '1' : '0.45';
+        returnBtn.title = rec ? '將此生退回補訂正並留下簡短提醒（下次登入自動顯示）' : '該生尚未建立雲端訂正紀錄';
     }
 
     const btn = document.getElementById('btn-toggle-inspect');
@@ -1456,6 +1821,14 @@ function openStudentInspectModal(seatVal) {
 
     const listEl = document.getElementById('inspect-cores-list');
     listEl.innerHTML = '';
+
+    // 若該生目前為「退回補訂正」狀態，顯示老師留下的退回提醒
+    if (rec && rec.returned) {
+        const retBox = document.createElement('div');
+        retBox.style.cssText = 'background:#faf5ff; border:1.5px solid #a855f7; color:#6b21a8; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:0.86rem; font-weight:700;';
+        retBox.textContent = `↩️ 目前為「退回補訂正」狀態：${rec.returnNote || '請學生補完紙本後重新送交'}`;
+        listEl.appendChild(retBox);
+    }
 
     // 若學生登入時觸發過成績核對提醒，優先於老師查核視窗顯示低調提示（仍絕不顯示分數）
     if (rec && rec.cores && rec.cores.indexOf('與隱藏核對庫略有出入') > -1) {
@@ -1477,7 +1850,7 @@ function openStudentInspectModal(seatVal) {
         fullCard.textContent = '🎉 該生本次段考滿分全對，無錯題須訂正！';
         listEl.appendChild(fullCard);
     } else {
-        // 1. 優先顯示標準解答核心主句對照（方便老師直接肉眼核對學生紙本考卷！）
+        // 1. 優先顯示標準解答核心主句對照（含每題已完成／未完成標記，方便老師分段查核低分學生！）
         let refWrongIds = Array.isArray(rec.wrongQuestions) ? rec.wrongQuestions.slice() : [];
         if (refWrongIds.length === 0 && rec.cores) {
             const matches = rec.cores.match(/\[第(\d+)題\]/g) || [];
@@ -1486,18 +1859,28 @@ function openStudentInspectModal(seatVal) {
                 if (!isNaN(n) && !refWrongIds.includes(n)) refWrongIds.push(n);
             });
         }
+        const doneIdSet = new Set(
+            rec.done
+                ? refWrongIds
+                : (Array.isArray(rec.doneQuestions) ? rec.doneQuestions.map(n => parseInt(n, 10)) : [])
+        );
         if (refWrongIds.length > 0) {
             const refHeader = document.createElement('div');
             refHeader.style.cssText = 'font-weight:700; color:#047857; font-size:0.9rem; margin:4px 0 6px;';
-            refHeader.textContent = `📌 本生錯題標準核心主句（請對照紙本考卷，共 ${refWrongIds.length} 題）：`;
+            refHeader.textContent = `📌 本生錯題標準核心主句（共 ${refWrongIds.length} 題，已完成 ${doneIdSet.size} 題）：`;
             listEl.appendChild(refHeader);
 
             refWrongIds.forEach(id => {
                 const qData = currentExamData && currentExamData.questions ? currentExamData.questions.find(q => q.id === id) : null;
                 const coreText = qData ? qData.coreSentence : `第 ${id} 題核心概念重點。`;
+                const isQDone = doneIdSet.has(id);
                 const item = document.createElement('div');
                 item.className = 'sentence-card';
-                item.style.borderLeftColor = '#10b981';
+                item.style.borderLeftColor = isQDone ? '#10b981' : '#f87171';
+                const statusBadge = document.createElement('span');
+                statusBadge.className = isQDone ? 'inspect-q-status done' : 'inspect-q-status todo';
+                statusBadge.textContent = isQDone ? '✅ 已完成' : '⏳ 未完成';
+                item.appendChild(statusBadge);
                 const strong = document.createElement('strong');
                 strong.textContent = `第 ${id} 題：`;
                 item.appendChild(strong);
@@ -1535,6 +1918,79 @@ function closeInspectModal() {
     document.getElementById('modal-inspect').classList.add('hidden');
 }
 
+// 教師於查核彈窗點擊「↩️ 退回補訂正」
+function returnCurrentSeatForRevision() {
+    if (!inspectingSeatVal) return;
+    const seatVal = inspectingSeatVal;
+    const cls = getActiveClassName();
+    const rec = dashboardRecordsMap[seatVal];
+    if (!rec) {
+        alert('該座號尚未建立雲端訂正紀錄，無法退回喔！');
+        return;
+    }
+
+    const note = prompt(
+        `確定要將 ${cls} 班 ${seatVal} 號（${rec.name || ''}）退回補訂正嗎？\n\n請輸入給學生的簡短提醒（可留空，例如：第 12、18 題主句漏抄，請補寫）：`,
+        rec.returnNote || ''
+    );
+    if (note === null) return; // 老師按取消
+
+    const trimmedNote = note.trim();
+    const examId = activeDashboardExamId || currentStudent.examId || '11501_2';
+
+    // 先即時更新本機畫面狀態
+    rec.done = false;
+    rec.returned = true;
+    rec.status = '退回補訂正';
+    rec.returnNote = trimmedNote || '請依老師紙本指示補完訂正後重新送交';
+    if (inspectedSeatsSet.has(seatVal)) {
+        inspectedSeatsSet.delete(seatVal);
+        saveInspectedConfig();
+    }
+
+    const newCompleted = Object.values(dashboardRecordsMap).filter(r => r && r.done).length;
+    updateDashboardStats(newCompleted);
+
+    if (!gasAppUrl) {
+        alert(`✅ 已於本機標記 ${cls} 班 ${seatVal} 號為「退回補訂正」。`);
+        closeInspectModal();
+        return;
+    }
+
+    const btn = document.getElementById('btn-return-revision');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ 正在退回...';
+    }
+
+    fetch(gasAppUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            action: 'returnCorrection',
+            examId: examId,
+            className: cls,
+            seat: seatVal,
+            returnNote: trimmedNote,
+            clearDone: false
+        })
+    }).then(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '↩️ 退回補訂正';
+        }
+        alert(`↩️ 已成功將 ${cls} 班 ${seatVal} 號退回補訂正！\n\n• 儀表板座號已轉為紫色「退回補訂正」\n• 該生下次登入點「☁️ 一鍵續作上次進度」就會立刻看到您的提醒並補寫！`);
+        closeInspectModal();
+    }).catch(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '↩️ 退回補訂正';
+        }
+        alert('⚠️ 網路暫時異常，退回指令可能未送達，請稍後再試一次。');
+    });
+}
+
 // 更新儀表板統計與繳交率
 function updateDashboardStats(completedCount = 0) {
     lastDashboardCompletedCount = completedCount;
@@ -1560,19 +2016,32 @@ function updateDashboardStats(completedCount = 0) {
     for (let i = 1; i <= total; i++) {
         const val = String(i).padStart(2, '0');
         const box = document.getElementById(`matrix-seat-${val}`);
+        const progTag = document.getElementById(`seat-prog-${val}`);
         const rec = dashboardRecordsMap[val];
         const hasFlag = !!(rec && rec.cores && rec.cores.indexOf('與隱藏核對庫略有出入') > -1);
 
         if (absentSeatsSet.has(val)) {
             if (box) box.className = 'seat-box status-absent';
+            if (progTag) progTag.textContent = '請假';
         } else if (rec && rec.done) {
             if (box) box.className = hasFlag ? 'seat-box status-done needs-check' : 'seat-box status-done';
+            if (progTag) progTag.textContent = '';
             if (!inspectedSeatsSet.has(val)) uninspectedSeats.push(val);
+        } else if (rec && rec.returned) {
+            if (box) box.className = hasFlag ? 'seat-box status-returned needs-check' : 'seat-box status-returned';
+            const dCnt = rec.doneCount || 0;
+            const wCnt = rec.wrongCount || 0;
+            if (progTag) progTag.textContent = wCnt > 0 ? `↩️${dCnt}/${wCnt}` : '↩️退回';
+            unsubmittedSeats.push(`${val}(退回)`);
         } else if (rec) {
             if (box) box.className = hasFlag ? 'seat-box status-correcting needs-check' : 'seat-box status-correcting';
-            unsubmittedSeats.push(`${val}(訂正中)`);
+            const dCnt = rec.doneCount || 0;
+            const wCnt = rec.wrongCount || 0;
+            if (progTag) progTag.textContent = wCnt > 0 ? `${dCnt}/${wCnt}` : '訂正中';
+            unsubmittedSeats.push(wCnt > 0 ? `${val}(${dCnt}/${wCnt})` : `${val}(訂正中)`);
         } else {
             if (box) box.className = 'seat-box';
+            if (progTag) progTag.textContent = '';
             unsubmittedSeats.push(val);
         }
         updateInspectionUI(val);

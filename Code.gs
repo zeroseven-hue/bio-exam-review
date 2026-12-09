@@ -25,7 +25,8 @@ var HEADERS = [
   "錯題題號",
   "抄寫核心主句紀錄",
   "訂正狀態",
-  "教師紙本查核"
+  "教師紙本查核",
+  "續作進度JSON"
 ];
 
 // 自訂試算表上方選單
@@ -54,7 +55,7 @@ function doPost(e) {
     var action = contents.action;
 
     // ----------------------------------------------------------
-    // A0. 學生開始訂正（即時亮起「訂正中」紅燈，不覆蓋已完成狀態）
+    // A0. 學生開始訂正（即時亮起「訂正中」紅燈，保留既有進度與退回狀態，不降級已完成）
     // ----------------------------------------------------------
     if (action === "startCorrection") {
       var startExamId = String(contents.examId || "11501_2").trim();
@@ -72,19 +73,29 @@ function doPost(e) {
       var sFoundRow = -1;
       var sExistingStatus = "";
       var sExistingInspected = "";
+      var sExistingProgressRaw = "";
       for (var si = 1; si < sData.length; si++) {
         if (normalizeSeat(sData[si][1]) === startSeat) {
           sFoundRow = si + 1;
           sExistingStatus = String(sData[si][7] || "");
           sExistingInspected = sData[si].length >= 9 ? String(sData[si][8] || "") : "";
+          sExistingProgressRaw = sData[si].length >= 10 ? String(sData[si][9] || "") : "";
           break;
         }
       }
 
-      // 若該生先前已「已完成訂正」，重進不降級覆蓋為訂正中，保留原紀錄
+      // 若該生先前已「已完成訂正」（且非退回狀態），重進不降級覆蓋為訂正中，保留原紀錄
       if (sFoundRow > -1 && sExistingStatus.indexOf("已完成") > -1) {
         return responseJSON({ status: "success", message: "該生已完成訂正，保留原狀態" });
       }
+
+      var existingProg = parseProgressMeta(sExistingProgressRaw);
+      var incomingDone = Array.isArray(contents.doneQuestions) ? contents.doneQuestions : [];
+      var mergedDone = mergeQuestionIdLists(existingProg.done, incomingDone);
+      var nextStatus = sExistingStatus.indexOf("退回") > -1 ? "退回補訂正" : "訂正中";
+      var progressNoteText = mergedDone.length > 0
+        ? ("（續作中：已完成 " + mergedDone.length + " / " + startWrongCount + " 題）")
+        : "（學生正在逐題研讀與紙本訂正中...）";
 
       var startRowData = [
         new Date(),
@@ -93,9 +104,10 @@ function doPost(e) {
         startScore,
         startWrongCount,
         "'" + startWrongQ,
-        "（學生正在逐題研讀與紙本訂正中...）",
-        "訂正中",
-        sExistingInspected
+        progressNoteText,
+        nextStatus,
+        sExistingInspected,
+        serializeProgressMeta(mergedDone, existingProg.returnNote)
       ];
 
       if (sFoundRow > -1) {
@@ -107,8 +119,123 @@ function doPost(e) {
       if (startSheet.getLastRow() > 2) {
         startSheet.getRange(2, 1, startSheet.getLastRow() - 1, HEADERS.length).sort(2);
       }
-      // ⚡ 極速優化：建表時已一次性套用完整排版與 40 列斑馬紋，此處不再重複執行 formatExamSheet()，將鎖定時間從 ~3 秒降至 ~0.2 秒，徹底杜絕全班同時登入塞車漏燈！
+      // ⚡ 極速優化：建表時已一次性套用完整排版與 40 列斑馬紋，此處不再重複執行 formatExamSheet()
       return responseJSON({ status: "success", message: "已標記訂正中" });
+    }
+
+    // ----------------------------------------------------------
+    // A0.5 學生逐題續作進度極速靜音存檔（每位學生每次考試僅就地更新同 1 列，不排序不重繪，約 0.08 秒！）
+    // ----------------------------------------------------------
+    if (action === "saveProgress") {
+      var pExamId = String(contents.examId || "11501_2").trim();
+      var pClass = String(contents.className || "701").trim();
+      var pSheetName = pExamId + "_" + pClass + "班";
+      var pSheet = getOrCreateExamSheet(pSheetName);
+
+      var pSeat = normalizeSeat(contents.seat);
+      var pName = String(contents.name || "").trim();
+      var pScore = contents.score !== undefined ? contents.score : 0;
+      var pWrongArr = Array.isArray(contents.wrongQuestions) ? contents.wrongQuestions : [];
+      var pDoneArr = Array.isArray(contents.doneQuestions) ? contents.doneQuestions : [];
+      var pWrongCount = pWrongArr.length || (parseInt(contents.wrongCount, 10) || 0);
+
+      var pData = pSheet.getDataRange().getValues();
+      var pFoundRow = -1;
+      var pExistingStatus = "";
+      var pExistingProgressRaw = "";
+      for (var pi = 1; pi < pData.length; pi++) {
+        if (normalizeSeat(pData[pi][1]) === pSeat) {
+          pFoundRow = pi + 1;
+          pExistingStatus = String(pData[pi][7] || "");
+          pExistingProgressRaw = pData[pi].length >= 10 ? String(pData[pi][9] || "") : "";
+          break;
+        }
+      }
+
+      if (pFoundRow > -1 && pExistingStatus.indexOf("已完成") > -1) {
+        return responseJSON({ status: "success", message: "該生已完成訂正，保留完成狀態" });
+      }
+
+      var prevMeta = parseProgressMeta(pExistingProgressRaw);
+      var nextDone = mergeQuestionIdLists(prevMeta.done, pDoneArr);
+      var progSummary = "（續作中：已完成 " + nextDone.length + " / " + pWrongCount + " 題）";
+      var serializedProg = serializeProgressMeta(nextDone, prevMeta.returnNote);
+
+      if (pFoundRow > -1) {
+        // ⚡ 單列極速就地更新：只改時間、進度文字與第 10 欄 JSON，完全不排序、不重繪！
+        pSheet.getRange(pFoundRow, 1).setValue(new Date());
+        pSheet.getRange(pFoundRow, 7).setValue(progSummary);
+        pSheet.getRange(pFoundRow, 10).setValue(serializedProg);
+      } else {
+        // 自癒補登：若先前開局紅燈因網路瞬斷沒建列，此處順手補建同一列
+        var pRowData = [
+          new Date(),
+          "'" + pSeat,
+          pName,
+          pScore,
+          pWrongCount,
+          "'" + pWrongArr.join(", "),
+          progSummary,
+          "訂正中",
+          "",
+          serializedProg
+        ];
+        pSheet.appendRow(pRowData);
+      }
+
+      return responseJSON({
+        status: "success",
+        message: "已更新續作進度",
+        doneCount: nextDone.length,
+        wrongCount: pWrongCount
+      });
+    }
+
+    // ----------------------------------------------------------
+    // A0.8 教師退回補訂正（標記退回狀態＋留簡短提醒＋自動清除已查核標記）
+    // ----------------------------------------------------------
+    if (action === "returnCorrection") {
+      var rExamId = String(contents.examId || "11501_2").trim();
+      var rClass = String(contents.className || "701").trim();
+      var rSeat = normalizeSeat(contents.seat);
+      var rNote = String(contents.returnNote || "").trim();
+      var rClearDone = !!contents.clearDone;
+
+      var rSheetName = rExamId + "_" + rClass + "班";
+      var rSheet = getOrCreateExamSheet(rSheetName);
+      var rData = rSheet.getDataRange().getValues();
+      var rFoundRow = -1;
+      var rExistingProgRaw = "";
+      for (var ri = 1; ri < rData.length; ri++) {
+        if (normalizeSeat(rData[ri][1]) === rSeat) {
+          rFoundRow = ri + 1;
+          rExistingProgRaw = rData[ri].length >= 10 ? String(rData[ri][9] || "") : "";
+          break;
+        }
+      }
+
+      if (rFoundRow === -1) {
+        return responseJSON({ status: "error", message: "找不到該座號之訂正紀錄，無法退回" });
+      }
+
+      var rMeta = parseProgressMeta(rExistingProgRaw);
+      var nextReturnDone = rClearDone ? [] : rMeta.done;
+      var noteDisplay = rNote ? ("↩️ 老師退回補訂正：" + rNote) : "↩️ 老師退回補訂正（請確認紙本訂正完整性後重新送交）";
+      rSheet.getRange(rFoundRow, 1).setValue(new Date());
+      rSheet.getRange(rFoundRow, 7).setValue(noteDisplay);
+      rSheet.getRange(rFoundRow, 8).setValue("退回補訂正");
+      rSheet.getRange(rFoundRow, 9).setValue("");
+      rSheet.getRange(rFoundRow, 10).setValue(serializeProgressMeta(nextReturnDone, rNote || "請依老師紙本指示補完訂正後重新送出"));
+
+      // 同步自 _班級設定 移除該座號之「已查核」註記
+      var clsMeta = getClassMeta(rExamId, rClass);
+      var updatedInspected = clsMeta.inspectedSeats.filter(function(s) { return s !== rSeat; });
+      saveClassMeta(rExamId, rClass, clsMeta.absentSeats, updatedInspected);
+
+      return responseJSON({
+        status: "success",
+        message: "已將 " + rClass + " 班 " + rSeat + " 號標記為「退回補訂正」"
+      });
     }
 
     // ----------------------------------------------------------
@@ -165,7 +292,8 @@ function doPost(e) {
         "'" + wrongQuestions,  // 6. 錯題題號 (單引號強制純文字，防試算表把 "1, 2" 誤轉成 1月2日)
         cores,                 // 7. 抄寫核心主句紀錄
         "已完成訂正",           // 8. 訂正狀態
-        existingInspected      // 9. 教師紙本查核
+        existingInspected,     // 9. 教師紙本查核
+        serializeProgressMeta(contents.wrongQuestions || [], "") // 10. 續作進度JSON（交卷後全數完成並清除退回備註）
       ];
 
       if (foundRow > -1) {
@@ -285,13 +413,28 @@ function doGet(e) {
       });
     }
 
-    // 學生端專用安全端點 2：零洩漏雲端盲驗（只回傳 ok: true/false，永遠不吐出任何真實分數或姓名！）
+    // 學生端專用安全端點 2：零洩漏雲端盲驗（順帶於同一次連線回傳該生本人未完成／被退回續作進度，0 額外等待！）
     if (action === "verifyScore") {
       var vSeat = normalizeSeat(params.seat);
       var vName = String(params.name || "").replace(/\s+/g, "").trim();
       var vScore = parseFloat(params.score);
       var checkResult = verifyStudentScoreBlind(examId, className, vSeat, vName, vScore);
+      if (checkResult && checkResult.ok === true) {
+        var resumeInfo = findStudentResumeProgress(examId, className, vSeat, vName, vScore);
+        if (resumeInfo && resumeInfo.found) {
+          checkResult.resumeProgress = resumeInfo.resumeProgress;
+        }
+      }
       return responseJSON(checkResult);
+    }
+
+    // 學生端專用安全端點 3：單生個人雲端續作查詢（僅讀本考次本班該生 1 列，須座號＋姓名＋分數全吻合，絕不回傳全班資料！）
+    if (action === "getMyProgress") {
+      var mSeat = normalizeSeat(params.seat);
+      var mName = String(params.name || "").replace(/\s+/g, "").trim();
+      var mScore = parseFloat(params.score);
+      var myRes = findStudentResumeProgress(examId, className, mSeat, mName, mScore);
+      return responseJSON(myRes);
     }
 
     var sheetName = examId + "_" + className + "班";
@@ -364,6 +507,7 @@ function doGet(e) {
 
       var statusText = String(r[7] || "已完成訂正");
       var isDone = statusText.indexOf("已完成") > -1;
+      var isReturned = statusText.indexOf("退回") > -1;
       if (isDone) completedCount++;
       else correctingCount++;
 
@@ -371,14 +515,23 @@ function doGet(e) {
       var isInspected = col9.indexOf("已查核") > -1 || !!inspectedSet[seat];
       if (isInspected) inspectedSet[seat] = true;
 
+      var col10 = r.length >= 10 ? String(r[9] || "") : "";
+      var progMeta = parseProgressMeta(col10);
+      var doneQuestions = isDone ? wListNums.slice() : progMeta.done;
+      var wCount = parseInt(r[4], 10) || wListNums.length;
+
       records.push({
         seat: seat,
         name: String(r[2] || ""),
         score: score,
-        wrongCount: parseInt(r[4], 10) || wListNums.length,
+        wrongCount: wCount,
         wrongQuestions: wListNums,
+        doneQuestions: doneQuestions,
+        doneCount: Math.min(doneQuestions.length, wCount),
         cores: String(r[6] || ""),
         status: statusText,
+        returned: isReturned,
+        returnNote: progMeta.returnNote || "",
         inspected: isInspected,
         done: isDone
       });
@@ -429,7 +582,7 @@ function getOrCreateExamSheet(sheetName) {
 }
 
 /**
- * 相容舊 8 欄工作表：自動補上第 9 欄「教師紙本查核」表頭
+ * 相容舊 8 / 9 欄工作表：自動補上第 9 欄「教師紙本查核」與第 10 欄「續作進度JSON」表頭
  */
 function ensureExamHeaders(sheet) {
   if (!sheet) return;
@@ -441,6 +594,97 @@ function ensureExamHeaders(sheet) {
   if (!col9Header) {
     sheet.getRange(1, 9).setValue(HEADERS[8]);
   }
+  var col10Header = String(sheet.getRange(1, 10).getValue() || "").trim();
+  if (!col10Header) {
+    sheet.getRange(1, 10).setValue(HEADERS[9]);
+  }
+}
+
+function mergeQuestionIdLists(listA, listB) {
+  var map = {};
+  (listA || []).concat(listB || []).forEach(function(v) {
+    var n = parseInt(v, 10);
+    if (!isNaN(n) && n > 0 && n <= 200) map[n] = true;
+  });
+  return Object.keys(map).map(function(k) { return parseInt(k, 10); }).sort(function(a, b) { return a - b; });
+}
+
+function parseProgressMeta(raw) {
+  var s = String(raw || "").replace(/^'/, "").trim();
+  if (!s) return { done: [], returnNote: "" };
+  try {
+    var obj = JSON.parse(s);
+    return {
+      done: mergeQuestionIdLists(obj && obj.done ? obj.done : [], []),
+      returnNote: obj && obj.returnNote ? String(obj.returnNote).trim() : ""
+    };
+  } catch (e) {
+    return { done: [], returnNote: "" };
+  }
+}
+
+function serializeProgressMeta(doneArr, returnNote) {
+  var cleanDone = mergeQuestionIdLists(doneArr, []);
+  return "'" + JSON.stringify({
+    done: cleanDone,
+    returnNote: String(returnNote || "").trim()
+  });
+}
+
+function findStudentResumeProgress(examId, className, seat, name, score) {
+  var sheetName = examId + "_" + className + "班";
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return { status: "success", found: false };
+  }
+
+  var targetSeat = normalizeSeat(seat);
+  var normName = String(name || "").replace(/\s+/g, "").trim();
+  var data = sheet.getDataRange().getValues();
+
+  for (var i = 1; i < data.length; i++) {
+    var r = data[i];
+    if (normalizeSeat(r[1]) !== targetSeat) continue;
+
+    // 嚴格身分核對（姓名＋分數皆吻合才允許載入個人續作進度，徹底防止同學偷看他人錯題！）
+    var rowName = String(r[2] || "").replace(/\s+/g, "").trim();
+    var rowScore = parseFloat(r[3]);
+    if (!normName || rowName !== normName) {
+      return { status: "success", found: false };
+    }
+    if (isNaN(score) || isNaN(rowScore) || Math.abs(rowScore - score) >= 0.01) {
+      return { status: "success", found: false };
+    }
+
+    var statusText = String(r[7] || "");
+    if (statusText.indexOf("已完成") > -1) {
+      return { status: "success", found: false, alreadyCompleted: true };
+    }
+
+    var rawWrongCell = r[5];
+    var wListNums = [];
+    if (!(rawWrongCell instanceof Date)) {
+      wListNums = String(rawWrongCell || "")
+        .replace(/^'/, "")
+        .split(",")
+        .map(function(s) { return parseInt(s.trim(), 10); })
+        .filter(function(n) { return !isNaN(n) && n > 0; });
+    }
+    var progMeta = parseProgressMeta(r.length >= 10 ? r[9] : "");
+    return {
+      status: "success",
+      found: true,
+      resumeProgress: {
+        status: statusText || "訂正中",
+        returned: statusText.indexOf("退回") > -1,
+        wrongQuestions: wListNums,
+        doneQuestions: progMeta.done,
+        returnNote: progMeta.returnNote || ""
+      }
+    };
+  }
+  return { status: "success", found: false };
 }
 
 /**
@@ -660,6 +904,7 @@ function formatExamSheet(sheet) {
   sheet.setColumnWidth(7, 340); // 7. 抄寫核心主句紀錄
   sheet.setColumnWidth(8, 100); // 8. 訂正狀態
   sheet.setColumnWidth(9, 115); // 9. 教師紙本查核
+  sheet.setColumnWidth(10, 170); // 10. 續作進度JSON
 
   // 4. 資料列排版與垂直置中
   if (lastRow > 1) {
